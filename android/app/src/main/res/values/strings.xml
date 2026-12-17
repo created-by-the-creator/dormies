@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dormies</string>
+    <string name="title_activity_main">Dormies</string>
+    <string name="package_name">com.dormies.app</string>
+    <string name="custom_url_scheme">com.dormies.app</string>
+</resources>

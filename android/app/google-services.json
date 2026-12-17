@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "852911663800",
+    "project_id": "dormies-v1",
+    "storage_bucket": "dormies-v1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:852911663800:android:eaa3a55c81c380dc0ae24d",
+        "android_client_info": {
+          "package_name": "com.dormies.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBaphRLPC1nGHeLk5hp9WO1JpmTpBzzZso"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

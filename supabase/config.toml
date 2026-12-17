@@ -1,0 +1,4 @@
+project_id = "dormies"
+
+[functions.send-household-push]
+verify_jwt = false

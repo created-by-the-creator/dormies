@@ -1,0 +1,25 @@
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+
+# Private credentials
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Local Supabase temporary files
+supabase/.temp/
+.supabase/
+
