@@ -24,7 +24,7 @@ Realtime subscriptions update the app while it is open. Android background notif
 
 The Android client registers its FCM token in `public.device_push_tokens`. Database triggers send Board posts, Helpies SOS alerts, and notification records through the `send-household-push` Edge Function. Helpies uses a high-priority notification channel; routine updates use the normal-sound channel. A Helpies lock-screen alert intentionally uses generic text and does not expose the SOS message.
 
-1. Apply `202612170002_background_push_notifications.sql` in the Supabase SQL Editor (or with `supabase db push`). The migration creates the token table and triggers. Until the secrets and function are configured, it logs a warning and leaves normal app writes unaffected.
+1. Apply `202612170002_background_push_notifications.sql` and `202612170003_push_service_role_permissions.sql` in the Supabase SQL Editor (or with `supabase db push`). These migrations create the token table and triggers, then grant the push sender only the table access it needs. Until the secrets and function are configured, it logs a warning and leaves normal app writes unaffected.
 2. In Firebase Console, create a service-account JSON key for the same Firebase project used by `android/app/google-services.json`. Ensure Firebase Cloud Messaging API is enabled and that the service account can send FCM messages.
 3. Configure these Edge Function secrets in Supabase Dashboard > Edge Functions > Secrets:
    - `FIREBASE_SERVICE_ACCOUNT_JSON`: the complete service-account JSON contents.

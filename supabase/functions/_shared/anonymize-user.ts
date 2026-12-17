@@ -90,13 +90,6 @@ export async function anonymizeUser(admin: AdminClient, userId: string) {
 
   const { error: authError } = await admin.auth.admin.deleteUser(userId, true);
   if (authError) throw authError;
-
-  const now = new Date().toISOString();
-  const { error: activityError } = await admin.from("account_activity").upsert(
-    { user_id: userId, last_seen_at: now, anonymized_at: now },
-    { onConflict: "user_id" },
-  );
-  if (activityError) throw activityError;
 }
 
 export function getAdminClient() {
