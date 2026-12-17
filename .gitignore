@@ -23,3 +23,9 @@ android/local.properties
 supabase/.temp/
 .supabase/
 
+.vercel
+
+# Firebase (Android) config
+android/app/google-services.json
+google-services.json
+
