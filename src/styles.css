@@ -443,23 +443,61 @@ kbd { color: var(--subtle); background: var(--surface-soft); border: 1px solid v
   .sos-trigger small { font-size: 10px; }
   .safety-members { max-width: none; align-items: center; justify-content: center; }
 }
-.welcome-screen { display: grid; min-height: 100svh; place-items: center; padding: 24px; background: var(--canvas); }
-.welcome-card { width: min(100%, 440px); padding: clamp(28px, 6vw, 46px); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 12px 38px rgba(32,54,43,.055); }
+.welcome-screen { position: relative; display: grid; width: 100%; height: 100svh; min-height: 0; place-items: center; overflow: hidden; padding: 0; background: #f8f7f2; }
+.welcome-layout { position: relative; isolation: isolate; display: grid; width: 100%; height: 100%; min-height: 0; grid-template-columns: 1fr 1fr; overflow: hidden; background: #f8f7f2; }
+.welcome-card { align-self: center; width: min(calc(100% - 24px), 390px); justify-self: center; padding: 29px 32px 25px; transform: translate(clamp(0px, 4.7vw, 42px), -10px); background: var(--surface); border: 1px solid #edf0ec; border-radius: 17px; box-shadow: 0 12px 32px rgba(32,54,43,.075); }
 .welcome-brand { display: flex; width: 100%; justify-content: center; }
-.welcome-brand .brand-logo { width: 126px; }
-.welcome-copy { margin: 40px 0 28px; }
-.welcome-copy .eyebrow { margin-bottom: 11px; }
-.welcome-copy h1 { margin: 0 0 13px; font-family: Georgia, "Times New Roman", serif; font-size: clamp(43px, 9vw, 58px); font-weight: 500; letter-spacing: -.065em; line-height: .98; }
+.welcome-brand .brand-logo { width: 80px; }
+.welcome-copy { margin: 18px 0 14px; }
+.welcome-copy .eyebrow { margin-bottom: 7px; }
+.welcome-copy h1 { margin: 0 0 8px; font-family: Georgia, "Times New Roman", serif; font-size: clamp(37px, 3.8vw, 43px); font-weight: 500; letter-spacing: -.065em; line-height: .98; }
 .welcome-copy h1 em { color: var(--sage); font-weight: 500; }
-.welcome-copy p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.welcome-copy p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
 .welcome-actions { display: grid; gap: 10px; }
-.welcome-actions .btn { width: 100%; min-height: 48px; justify-content: center; }
-@media (max-width: 480px) {
-  .welcome-screen { padding: 16px; background: var(--surface); }
-  .welcome-card { display: flex; min-height: calc(100svh - 32px); flex-direction: column; justify-content: center; padding: 28px 8px; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
-  .welcome-brand .brand-logo { width: 112px; }
-  .welcome-copy { margin: 34px 0 24px; }
-  .welcome-legal-links { margin-top: 20px; }
+.welcome-actions .btn { width: 100%; min-height: 34px; justify-content: center; font-size: 10px; }
+.welcome-legal-links { margin-top: 12px; font-size: 8px; }
+.welcome-showcase { position: relative; display: flex; min-width: 0; flex-direction: column; align-items: center; overflow: hidden; padding: 76px 54px 0 24px; }
+.apk-download-link { position: relative; z-index: 1; color: #141713; font-family: Georgia, "Times New Roman", serif; font-size: clamp(16px, 1.95vw, 21px); font-weight: 700; text-align: center; text-decoration: none; }
+.apk-download-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.apk-download-link:focus-visible { outline: 2px solid var(--pine); outline-offset: 5px; border-radius: 2px; }
+.apk-phone { position: relative; flex: 0 0 auto; width: min(80%, 265px); height: 465px; margin-top: 14px; padding: 11px 9px 0; background: #111; border-radius: 32px 32px 0 0; box-shadow: 0 10px 24px rgba(24,36,31,.14); }
+.apk-phone-screen { position: relative; height: 100%; overflow: hidden; background: #fff; border-radius: 23px 23px 0 0; }
+.apk-phone-notch { position: absolute; z-index: 1; top: 0; left: 50%; display: flex; width: 50%; height: 17px; align-items: center; justify-content: center; gap: 9px; transform: translateX(-50%); background: #111; border-radius: 0 0 12px 12px; }
+.apk-phone-notch span { width: 30px; height: 3px; background: #eee; border-radius: 3px; }
+.apk-phone-notch i { width: 5px; height: 5px; background: #eee; border-radius: 50%; }
+.apk-preview { display: flex; flex-direction: column; align-items: flex-start; padding: 59px 19px 0; }
+.apk-preview .brand-logo { width: 76px; align-self: center; margin-bottom: 27px; }
+.apk-preview .eyebrow { font-size: 5px; }
+.apk-preview h2 { margin: 8px 0 9px; font-family: Georgia, "Times New Roman", serif; font-size: 22px; font-weight: 500; letter-spacing: -.06em; line-height: .98; }
+.apk-preview h2 em { color: var(--sage); font-weight: 500; }
+.apk-preview p { margin: 0 0 12px; color: var(--muted); font-size: 6px; line-height: 1.5; }
+.apk-preview-button { display: flex; width: 100%; min-height: 29px; align-items: center; justify-content: center; gap: 4px; margin-bottom: 7px; color: white; background: #6d887a; border-radius: 7px; font-size: 6px; font-weight: 700; }
+.apk-preview-button-outline { color: var(--ink); background: white; border: 1px solid #edf0ec; }
+.apk-preview small { align-self: center; margin-top: 9px; color: #54795f; font-size: 5px; }
+.welcome-leaves { display: none; }
+.welcome-leaves span { position: absolute; display: block; width: 116px; height: 44px; background: linear-gradient(135deg, #c4e788, #4a9b39 65%, #80bd4d); border-radius: 100% 0 100% 0; opacity: .9; filter: drop-shadow(0 3px 4px rgba(61,111,47,.12)); }
+.welcome-leaves span:nth-child(1) { top: -4px; left: 3%; transform: rotate(28deg); }
+.welcome-leaves span:nth-child(2) { top: 24px; left: 7%; width: 82px; height: 34px; transform: rotate(52deg); }
+.welcome-leaves span:nth-child(3) { top: 40%; right: -25px; width: 148px; height: 52px; transform: rotate(-25deg); }
+.welcome-leaves span:nth-child(4) { top: 44%; right: 3%; width: 94px; height: 37px; transform: rotate(-2deg); }
+.welcome-leaves span:nth-child(5) { bottom: 1%; left: 23%; width: 98px; height: 38px; transform: rotate(25deg); }
+.welcome-leaves span:nth-child(6) { top: -10px; right: 3%; width: 85px; height: 33px; transform: rotate(-42deg); }
+@media (max-width: 680px) {
+  .welcome-layout { width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .welcome-card { width: min(calc(100% - 32px), 390px); margin: 8px auto; padding: 16px 21px 14px; transform: none; }
+  .welcome-brand .brand-logo { width: 96px; }
+  .welcome-copy { margin: 12px 0; }
+  .welcome-copy .eyebrow { margin-bottom: 6px; }
+  .welcome-copy h1 { margin-bottom: 7px; font-size: clamp(38px, 11vw, 46px); }
+  .welcome-copy p { font-size: 10px; }
+  .welcome-actions { gap: 7px; }
+  .welcome-actions .btn { min-height: 34px; }
+  .welcome-legal-links { margin-top: 10px; }
+  .welcome-showcase { min-height: 0; padding: 7px 12px 0; }
+  .apk-download-link { font-size: 19px; }
+  .apk-phone { width: min(64%, 230px); height: min(390px, calc(100% - 50px)); margin-top: 12px; }
+  .welcome-leaves span:nth-child(3) { top: 65%; }
+  .welcome-leaves span:nth-child(5) { bottom: 0; left: auto; right: 4%; }
 }
 .auth-page-simple { grid-template-columns: minmax(0, 1fr); }
 .auth-page-simple .auth-main { width: 100%; padding-right: clamp(24px, 6vw, 72px); padding-left: clamp(24px, 6vw, 72px); }

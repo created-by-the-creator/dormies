@@ -505,19 +505,39 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
 export function WelcomePage() {
   const navigate = useNavigate();
   return <main className="welcome-screen">
-    <section className="welcome-card" aria-labelledby="welcome-title">
-      <Link className="welcome-brand" to="/welcome" aria-label="Dormies home"><BrandLogo /></Link>
-      <div className="welcome-copy">
-        <div className="eyebrow">WELCOME TO DORMIES</div>
-        <h1 id="welcome-title">A little more<br /><em>at home.</em></h1>
-        <p>Make shared living simpler, from household bills to everyday updates.</p>
-      </div>
-      <div className="welcome-actions">
-        <Button onClick={() => navigate("/signup")} className="welcome-cta">Get started <ArrowRight size={17} /></Button>
-        <Button variant="outline" onClick={() => navigate("/login")} className="welcome-login">Sign in</Button>
-      </div>
-      <nav className="welcome-legal-links" aria-label="Legal documents"><Link to="/terms-of-use">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></nav>
-    </section>
+    <div className="welcome-leaves" aria-hidden="true"><span /><span /><span /><span /><span /><span /></div>
+    <div className="welcome-layout">
+      <section className="welcome-card" aria-labelledby="welcome-title">
+        <Link className="welcome-brand" to="/welcome" aria-label="Dormies home"><BrandLogo /></Link>
+        <div className="welcome-copy">
+          <div className="eyebrow">WELCOME TO DORMIES</div>
+          <h1 id="welcome-title">A little more<br /><em>at home.</em></h1>
+          <p>Make shared living simpler, from household bills to everyday updates.</p>
+        </div>
+        <div className="welcome-actions">
+          <Button onClick={() => navigate("/signup")} className="welcome-cta">Get started <ArrowRight size={17} /></Button>
+          <Button variant="outline" onClick={() => navigate("/login")} className="welcome-login">Sign in</Button>
+        </div>
+        <nav className="welcome-legal-links" aria-label="Legal documents"><Link to="/terms-of-use">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></nav>
+      </section>
+      <section className="welcome-showcase" aria-label="Download the Dormies Android app">
+        <a className="apk-download-link" href="https://drive.google.com/drive/folders/1hQtsn83iqe115iVN3D9j8pjrgZKaeGuc?usp=sharing" target="_blank" rel="noopener noreferrer">DOWNLOAD THE APK NOW!</a>
+        <div className="apk-phone" aria-hidden="true">
+          <div className="apk-phone-screen">
+            <div className="apk-phone-notch"><span /><i /></div>
+            <div className="apk-preview">
+              <BrandLogo />
+              <div className="eyebrow">WELCOME TO DORMIES</div>
+              <h2>A little more<br /><em>at home.</em></h2>
+              <p>Make shared living simpler, from household bills to everyday updates.</p>
+              <span className="apk-preview-button">Get started <ArrowRight size={12} /></span>
+              <span className="apk-preview-button apk-preview-button-outline">Sign in</span>
+              <small>Terms of Use　 Privacy Policy</small>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>;
 }
 
