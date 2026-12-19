@@ -64,9 +64,19 @@ Deno.serve(async (request) => {
     if (!report.reported_user_id) return respond({ error: "The reported account is no longer available." }, 409);
     if (action === "remove_post") {
       if (!report.announcement_id) return respond({ error: "The reported post is no longer available." }, 409);
+      const { data: post, error: postError } = await admin.from("announcements")
+        .select("media").eq("id", report.announcement_id).eq("household_id", report.household_id).maybeSingle();
+      if (postError) throw postError;
       const { error } = await admin.from("announcements").delete()
         .eq("id", report.announcement_id).eq("household_id", report.household_id);
       if (error) throw error;
+      const mediaPaths = Array.isArray(post?.media)
+        ? post.media.flatMap((item: unknown) => typeof item === "object" && item !== null && "path" in item && typeof item.path === "string" ? [item.path] : [])
+        : [];
+      if (mediaPaths.length) {
+        const { error: storageError } = await admin.storage.from("household-media").remove(mediaPaths);
+        if (storageError) console.warn("Removed Board post media could not be cleaned up:", storageError.message);
+      }
     } else if (action === "suspend") {
       const { error } = await admin.auth.admin.updateUserById(report.reported_user_id, {
         ban_duration: `${suspensionDays * 24}h`,

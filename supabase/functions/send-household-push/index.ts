@@ -1,7 +1,7 @@
 import { getAdminClient, corsHeaders } from "../_shared/anonymize-user.ts";
 
 type JsonRecord = Record<string, unknown>;
-type PushKind = "announcement" | "notification" | "helpies" | "bill";
+type PushKind = "announcement" | "notification" | "helpies" | "helpies_normal" | "bill";
 
 type FirebaseServiceAccount = {
   project_id: string;
@@ -143,6 +143,7 @@ async function sendToDevice(
   body: string,
   route: string,
   kind: PushKind,
+  channelId: string,
 ) {
   const urgent = kind === "helpies";
   const response = await fetch(
@@ -160,9 +161,13 @@ async function sendToDevice(
           android: {
             priority: urgent ? "HIGH" : "NORMAL",
             notification: {
-              channel_id: urgent ? "helpies_urgent" : "household_updates",
+              channel_id: channelId,
               sound: "default",
             },
+          },
+          apns: {
+            headers: { "apns-priority": urgent ? "10" : "5" },
+            payload: { aps: { sound: "default" } },
           },
           data: { kind, route },
         },
@@ -226,10 +231,13 @@ Deno.serve(async (request) => {
     let route: string;
     let kind: PushKind;
     if (table === "emergency_alerts") {
-      title = "Helpies emergency alert";
-      body = "A housemate sent a Helpies SOS. Open Dormies for details.";
+      const emergency = record.urgency !== "normal";
+      title = emergency ? "Helpies emergency alert" : "Helpies assistance request";
+      body = emergency
+        ? "A housemate sent an emergency Helpies request. Open Dormies for details."
+        : "A housemate asked for assistance. Open Dormies to respond.";
       route = "/app/helpies";
-      kind = "helpies";
+      kind = emergency ? "helpies" : "helpies_normal";
     } else if (table === "announcements") {
       title = "New Board post";
       body = stringValue(record.title) || "A housemate shared a household update.";
@@ -249,8 +257,9 @@ Deno.serve(async (request) => {
 
     const serviceAccount = getServiceAccount();
     const accessToken = await getFirebaseAccessToken(serviceAccount);
+    const channelId = kind === "helpies" ? "helpies_emergency" : "household_updates";
     const results = await Promise.all(tokens.map((token) =>
-      sendToDevice(token, accessToken, serviceAccount.project_id, title, body, route, kind)
+      sendToDevice(token, accessToken, serviceAccount.project_id, title, body, route, kind, channelId)
     ));
     const invalidTokens = tokens.filter((_, index) => results[index].invalidToken);
     if (invalidTokens.length) {

@@ -30,6 +30,17 @@ export type Announcement = {
   date: string;
   pinned: boolean;
   authorId?: string;
+  media?: AnnouncementMedia[];
+};
+
+export type AnnouncementMedia = {
+  path: string;
+  url: string;
+  type: "image" | "video";
+  mimeType: string;
+  name: string;
+  size: number;
+  duration?: number;
 };
 
 export type PackageItem = {
@@ -93,6 +104,7 @@ export type Alert = {
   status: "Active" | "Resolved";
   acknowledgements: string[];
   reporterId?: string;
+  urgency?: "normal" | "emergency";
 };
 
 export type HouseRule = {

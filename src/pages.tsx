@@ -1,14 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Capacitor } from "@capacitor/core";
-import { ArrowDownToLine, ArrowDownUp, ArrowRight, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Plus, QrCode, ScanLine, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
+import { ArrowDownToLine, ArrowDownUp, ArrowRight, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, HandHelping, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Play, Plus, QrCode, ScanLine, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
 import { useApp } from "./context";
 import { Avatar, Badge, BrandLogo, Button, Card, EmptyState, Field, FilterPills, Form, inputClass, Modal, ModalActions, PageTitle, SearchBox } from "./components";
 import { InviteQrCode, InviteQrScanner } from "./qr";
-import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type PackageItem } from "./data";
+import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type PackageItem } from "./data";
 const textInput = (props: React.InputHTMLAttributes<HTMLInputElement>) => <input className={inputClass} {...props} />;
 const isIosDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -21,6 +21,17 @@ const landingFeatures = [
   { icon: Users, title: "Household tools", description: "Set up your household, manage invitations, and share house rules." },
 ];
 const apkDownloadPath = "/Dormies.apk";
+type BoardDraftMedia = { file: File; url: string; type: "image" | "video"; mimeType: string; duration?: number };
+const boardImageMimes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const boardMimeFromFile = (file: File) => file.type || ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", mp4: "video/mp4" } as Record<string, string>)[file.name.split(".").pop()?.toLowerCase() || ""] || "";
+const boardVideoDuration = (file: File) => new Promise<number>((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "metadata";
+  video.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(video.duration); };
+  video.onerror = () => { URL.revokeObjectURL(url); reject(new Error("This MP4 could not be previewed.")); };
+  video.src = url;
+});
 
 export function NotificationsPage() {
   const { notifications, markAllNotificationsRead, notify } = useApp();
@@ -146,7 +157,7 @@ function HouseRuleCard({ rule, index, canManage, onPin, onEdit, onDelete }: { ru
 }
 
 export function BoardPage() {
-  const { announcements, setAnnouncements, currentUser, reportAnnouncement, notify } = useApp();
+  const { announcements, saveAnnouncement, setAnnouncementPinned, deleteAnnouncement, uploadMedia, removeUploadedMedia, currentUser, reportAnnouncement, notify } = useApp();
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
@@ -154,22 +165,91 @@ export function BoardPage() {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [category, setCategory] = useState("General");
+  const [draftMedia, setDraftMedia] = useState<BoardDraftMedia[]>([]);
+  const draftMediaRef = useRef<BoardDraftMedia[]>([]);
+  const [savingPost, setSavingPost] = useState(false);
+  const [checkingMedia, setCheckingMedia] = useState(false);
+  const [viewingMedia, setViewingMedia] = useState<AnnouncementMedia | null>(null);
   const [reportingPost, setReportingPost] = useState<Announcement | null>(null);
   const [reportReason, setReportReason] = useState<ContentReportReason>("inappropriate_content");
   const [reportDetails, setReportDetails] = useState("");
   const [reportSubmitting, setReportSubmitting] = useState(false);
+  useEffect(() => () => draftMediaRef.current.forEach((item) => URL.revokeObjectURL(item.url)), []);
+  const replaceDraftMedia = (next: BoardDraftMedia[]) => { draftMediaRef.current = next; setDraftMedia(next); };
+  const resetComposer = () => {
+    draftMediaRef.current.forEach((item) => URL.revokeObjectURL(item.url));
+    replaceDraftMedia([]);
+    setOpen(false); setEditing(null); setTitle(""); setContent(""); setCategory("General");
+  };
   const filters = ["All", "General", "Events", "Urgent", "Maintenance", "Social"];
   const matches = announcements.filter((post) => (filter === "All" || post.category === filter) && `${post.title} ${post.content} ${post.author}`.toLowerCase().includes(search.toLowerCase()));
   const pinned = matches.filter((post) => post.pinned);
   const other = matches.filter((post) => !post.pinned);
-  const startEdit = (post: Announcement) => { setEditing(post); setTitle(post.title); setContent(post.content); setCategory(post.category); setOpen(true); };
-  const submit = (event: FormEvent) => {
+  const startEdit = (post: Announcement) => { resetComposer(); setEditing(post); setTitle(post.title); setContent(post.content); setCategory(post.category); setOpen(true); };
+  const startNewPost = () => { resetComposer(); setOpen(true); };
+  const addMediaFiles = async (files: File[]) => {
+    setCheckingMedia(true);
+    const existing = editing?.media || [];
+    const next = [...draftMedia];
+    try {
+      for (const file of files) {
+        const mime = boardMimeFromFile(file);
+        const isImage = boardImageMimes.includes(mime);
+        const isVideo = mime === "video/mp4";
+        if (!isImage && !isVideo) { notify("Choose JPG, PNG, WEBP, GIF, or MP4 files.", "error"); continue; }
+        if (file.size > (isVideo ? 100 : 15) * 1024 * 1024) { notify(isVideo ? "Videos must be 100 MB or smaller." : "Images must be 15 MB or smaller.", "error"); continue; }
+        if (existing.length + next.length >= 5) { notify("A Board post can include up to 5 photos or videos.", "info"); break; }
+        if (next.reduce((sum, item) => sum + item.file.size, 0) + existing.reduce((sum, item) => sum + item.size, 0) + file.size > 100 * 1024 * 1024) {
+          notify("Keep the combined media in a post under 100 MB.", "error"); continue;
+        }
+        try {
+          const duration = isVideo ? await boardVideoDuration(file) : undefined;
+          if (duration !== undefined && (!Number.isFinite(duration) || duration > 60)) { notify("Videos must be 1 minute or shorter.", "error"); continue; }
+          next.push({ file, url: URL.createObjectURL(file), type: isVideo ? "video" : "image", mimeType: mime, duration });
+        } catch (error) {
+          notify(error instanceof Error ? error.message : "This media could not be previewed.", "error");
+        }
+      }
+      replaceDraftMedia(next);
+    } finally {
+      setCheckingMedia(false);
+    }
+  };
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!title.trim() || !content.trim()) return;
-    if (editing) setAnnouncements((old) => old.map((post) => post.id === editing.id ? { ...post, title, content, category } : post));
-    else setAnnouncements((old) => [{ id: crypto.randomUUID(), title, content, category, author: currentUser.name, initials: currentUser.initials, authorId: currentUser.id, date: new Date().toISOString(), pinned: false }, ...old]);
-    notify(editing ? "Announcement updated" : "Announcement posted");
-    setOpen(false); setEditing(null); setTitle(""); setContent(""); setCategory("General");
+    if (savingPost || !title.trim() || (!content.trim() && !editing?.media?.length && !draftMedia.length)) return;
+    setSavingPost(true);
+    const uploaded: AnnouncementMedia[] = [];
+    try {
+      for (const draft of draftMedia) {
+        const stored = await uploadMedia(draft.file);
+        uploaded.push({ ...stored, type: draft.type, mimeType: draft.mimeType, name: draft.file.name, size: draft.file.size, duration: draft.duration });
+      }
+      const post: Announcement = {
+        id: editing?.id || crypto.randomUUID(), title: title.trim(), content: content.trim(), category,
+        author: editing?.author || currentUser.name, initials: editing?.initials || currentUser.initials,
+        authorId: editing?.authorId || currentUser.id, date: editing?.date || new Date().toISOString(),
+        pinned: editing?.pinned || false, media: [...(editing?.media || []), ...uploaded],
+      };
+      await saveAnnouncement(post);
+      notify(editing ? "Announcement updated" : "Announcement posted", "success");
+      resetComposer();
+    } catch (error) {
+      if (uploaded.length) {
+        try { await removeUploadedMedia(uploaded.map((item) => item.path)); }
+        catch (cleanupError) { notify(`The upload could not be completed and some media may need cleanup. ${cleanupError instanceof Error ? cleanupError.message : ""}`, "error"); }
+      }
+      notify(error instanceof Error ? error.message : "The announcement could not be saved.", "error");
+    } finally {
+      setSavingPost(false);
+    }
+  };
+  const togglePin = (post: Announcement) => {
+    void setAnnouncementPinned(post.id, !post.pinned).catch((error: unknown) => notify(error instanceof Error ? error.message : "The post could not be updated.", "error"));
+  };
+  const removePost = (post: Announcement) => {
+    void deleteAnnouncement(post.id).then(() => notify("Announcement removed", "success"))
+      .catch((error: unknown) => notify(error instanceof Error ? error.message : "The post could not be removed.", "error"));
   };
   const submitReport = async (event: FormEvent) => {
     event.preventDefault();
@@ -187,13 +267,17 @@ export function BoardPage() {
     }
   };
   return <div className="page-stack">
-    <PageTitle eyebrow="A LITTLE NOTE GOES A LONG WAY" title="The Board" description="Share updates, make plans, and keep everyone in the loop." action={<Button onClick={() => { setEditing(null); setTitle(""); setContent(""); setOpen(true); }}><Plus size={17} /> New post</Button>} />
+    <PageTitle eyebrow="A LITTLE NOTE GOES A LONG WAY" title="The Board" description="Share updates, make plans, and keep everyone in the loop." action={<Button onClick={startNewPost}><Plus size={17} /> New post</Button>} />
     <Card className="board-toolbar"><SearchBox value={search} onChange={setSearch} placeholder="Search the board" /><FilterPills options={filters} value={filter} onChange={setFilter} /></Card>
-    {pinned.length > 0 && <section className="board-section"><div className="section-heading compact"><div><div className="section-kicker">KEPT CLOSE</div><h2><Pin size={15} /> Pinned for everyone</h2></div><span className="count-label">{pinned.length} posts</span></div><div className="board-grid">{pinned.map((post) => <AnnouncementCard key={post.id} post={post} canReport={Boolean(post.authorId && post.authorId !== currentUser.id)} onReport={() => { setReportingPost(post); setReportReason("inappropriate_content"); setReportDetails(""); }} onPin={() => setAnnouncements((old) => old.map((p) => p.id === post.id ? { ...p, pinned: false } : p))} onEdit={() => startEdit(post)} onDelete={() => { setAnnouncements((old) => old.filter((p) => p.id !== post.id)); notify("Announcement removed", "info"); }} />)}</div></section>}
-    <section className="board-section"><div className="section-heading compact"><div><div className="section-kicker">FROM YOUR HOUSEHOLD</div><h2>All updates</h2></div><span className="count-label">{matches.length} posts</span></div>{other.length ? <div className="board-grid">{other.map((post) => <AnnouncementCard key={post.id} post={post} canReport={Boolean(post.authorId && post.authorId !== currentUser.id)} onReport={() => { setReportingPost(post); setReportReason("inappropriate_content"); setReportDetails(""); }} onPin={() => setAnnouncements((old) => old.map((p) => p.id === post.id ? { ...p, pinned: true } : p))} onEdit={() => startEdit(post)} onDelete={() => { setAnnouncements((old) => old.filter((p) => p.id !== post.id)); notify("Announcement removed", "info"); }} />)}</div> : <EmptyState title="Nothing here just yet" description={search ? "Try a different search or category." : "Share the first update with your household."} action={<Button size="sm" onClick={() => setOpen(true)}><Plus size={15} /> Write a post</Button>} />}</section>
-    <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit announcement" : "Write an announcement"} description="A thoughtful note can make sharing a home feel easier.">
-      <Form onSubmit={submit} className="form-stack"><Field label="Title">{textInput({ autoFocus: true, placeholder: "What's happening?", value: title, onChange: (event) => setTitle(event.target.value), required: true, maxLength: 80 })}</Field><Field label="Message">{<textarea className="textarea" placeholder="Add a little more detail..." value={content} onChange={(event) => setContent(event.target.value)} required rows={4} />}</Field><Field label="Category"><select className="input" value={category} onChange={(event) => setCategory(event.target.value)}>{filters.slice(1).map((item) => <option key={item}>{item}</option>)}</select></Field><ModalActions><Button variant="outline" type="button" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit">{editing ? "Save changes" : "Post to the board"}</Button></ModalActions></Form>
+    {pinned.length > 0 && <section className="board-section"><div className="section-heading compact"><div><div className="section-kicker">KEPT CLOSE</div><h2><Pin size={15} /> Pinned for everyone</h2></div><span className="count-label">{pinned.length} posts</span></div><div className="board-grid">{pinned.map((post) => <AnnouncementCard key={post.id} post={post} canReport={Boolean(post.authorId && post.authorId !== currentUser.id)} canEdit={post.authorId === currentUser.id} onOpenMedia={setViewingMedia} onReport={() => { setReportingPost(post); setReportReason("inappropriate_content"); setReportDetails(""); }} onPin={() => togglePin(post)} onEdit={() => startEdit(post)} onDelete={() => removePost(post)} />)}</div></section>}
+    <section className="board-section"><div className="section-heading compact"><div><div className="section-kicker">FROM YOUR HOUSEHOLD</div><h2>All updates</h2></div><span className="count-label">{matches.length} posts</span></div>{other.length ? <div className="board-grid">{other.map((post) => <AnnouncementCard key={post.id} post={post} canReport={Boolean(post.authorId && post.authorId !== currentUser.id)} canEdit={post.authorId === currentUser.id} onOpenMedia={setViewingMedia} onReport={() => { setReportingPost(post); setReportReason("inappropriate_content"); setReportDetails(""); }} onPin={() => togglePin(post)} onEdit={() => startEdit(post)} onDelete={() => removePost(post)} />)}</div> : <EmptyState title="Nothing here just yet" description={search ? "Try a different search or category." : "Share the first update with your household."} action={<Button size="sm" onClick={startNewPost}><Plus size={15} /> Write a post</Button>} />}</section>
+    <Modal open={open} onClose={() => { if (!savingPost && !checkingMedia) resetComposer(); }} title={editing ? "Edit announcement" : "Write an announcement"} description="Add photos or a short video to share a moment with your household.">
+      <Form onSubmit={submit} className="form-stack"><Field label="Title">{textInput({ autoFocus: true, placeholder: "What's happening?", value: title, onChange: (event) => setTitle(event.target.value), required: true, maxLength: 80 })}</Field><Field label="Caption or message" hint="Add a caption for your photos or video."><textarea className="textarea" placeholder="Add a little more detail..." value={content} onChange={(event) => setContent(event.target.value)} required={!draftMedia.length && !editing?.media?.length} rows={3} maxLength={2000} /></Field><Field label="Category"><select className="input" value={category} onChange={(event) => setCategory(event.target.value)}>{filters.slice(1).map((item) => <option key={item}>{item}</option>)}</select></Field>
+        <Field label="Photos or video" hint="JPG, PNG, WEBP, GIF or MP4 · up to 5 files · videos up to 1 minute."><label className="upload-box"><ImagePlus size={20} /><span>{checkingMedia ? "Checking selected media…" : "Add photos or MP4 video"}</span><small>Images up to 15 MB · videos up to 100 MB</small><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4" multiple disabled={savingPost || checkingMedia} onChange={(event) => { void addMediaFiles(Array.from(event.target.files || [])); event.target.value = ""; }} /></label></Field>
+        {(editing?.media?.length || draftMedia.length) ? <div className="board-media-preview-grid">{(editing?.media || []).map((media) => <div className="board-media-preview" key={media.path}>{media.type === "video" ? <video src={media.url} controls playsInline /> : <img src={media.url} alt={media.name} />}<button type="button" className="icon-btn" aria-label={`Remove ${media.name}`} disabled={savingPost} onClick={() => setEditing((old) => old ? { ...old, media: (old.media || []).filter((item) => item.path !== media.path) } : old)}><X size={16} /></button></div>)}{draftMedia.map((media, index) => <div className="board-media-preview" key={media.url}>{media.type === "video" ? <video src={media.url} controls playsInline /> : <img src={media.url} alt={media.file.name} />}<button type="button" className="icon-btn" aria-label={`Remove ${media.file.name}`} disabled={savingPost} onClick={() => { URL.revokeObjectURL(media.url); replaceDraftMedia(draftMedia.filter((_, i) => i !== index)); }}><X size={16} /></button></div>)}</div> : null}
+        <ModalActions><Button variant="outline" type="button" disabled={savingPost || checkingMedia} onClick={resetComposer}>Cancel</Button><Button type="submit" disabled={savingPost || checkingMedia}>{savingPost ? "Uploading and saving…" : editing ? "Save changes" : "Post to the board"}</Button></ModalActions></Form>
     </Modal>
+    <Modal open={Boolean(viewingMedia)} onClose={() => setViewingMedia(null)} title={viewingMedia?.name || "Board media"}><div className="board-media-viewer">{viewingMedia?.type === "video" ? <video src={viewingMedia.url} controls autoPlay playsInline /> : viewingMedia && <img src={viewingMedia.url} alt={viewingMedia.name} />}</div></Modal>
     <Modal open={!!reportingPost} onClose={() => setReportingPost(null)} title="Report this post" description="Reports are reviewed by appointed Dormies moderators. Submitting a report does not automatically penalize anyone.">
       <Form onSubmit={submitReport} className="form-stack">
         <Field label="Reason"><select className="input" value={reportReason} onChange={(event) => setReportReason(event.target.value as ContentReportReason)}><option value="inappropriate_content">Inappropriate content</option><option value="harassment_or_threats">Harassment or threats</option><option value="false_or_misleading">False or misleading information</option><option value="financial_misinformation">Misleading financial information</option><option value="other">Other</option></select></Field>
@@ -271,9 +355,9 @@ export function ModerationPage() {
   </div>;
 }
 
-function AnnouncementCard({ post, canReport, onReport, onPin, onEdit, onDelete }: { post: Announcement; canReport: boolean; onReport: () => void; onPin: () => void; onEdit: () => void; onDelete: () => void }) {
+function AnnouncementCard({ post, canReport, canEdit, onOpenMedia, onReport, onPin, onEdit, onDelete }: { post: Announcement; canReport: boolean; canEdit: boolean; onOpenMedia: (media: AnnouncementMedia) => void; onReport: () => void; onPin: () => void; onEdit: () => void; onDelete: () => void }) {
   const [menu, setMenu] = useState(false);
-  return <Card className="announcement-card"><div className="announcement-card-top"><Badge>{post.category}</Badge><div className="menu-wrap"><button className="icon-btn" aria-label="Post options" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={18} /></button>{menu && <div className="action-menu">{canReport && <button onClick={() => { onReport(); setMenu(false); }}><Flag size={14} />Report this post</button>}<button onClick={() => { onPin(); setMenu(false); }}><Pin size={14} />{post.pinned ? "Unpin post" : "Pin for everyone"}</button><button onClick={() => { onEdit(); setMenu(false); }}><Pencil size={14} />Edit post</button><button className="danger-menu" onClick={() => { onDelete(); setMenu(false); }}><Trash2 size={14} />Delete post</button></div>}</div></div><h3>{post.title}</h3><p className="announcement-copy">{post.content}</p><div className="announcement-card-footer"><div className="author-line"><Avatar initials={post.initials} size="sm" /><div><b>{post.author}</b><small>{formatDate(post.date)}</small></div></div>{post.pinned && <span className="pinned-label"><Pin size={12} /> Pinned</span>}</div></Card>;
+  return <Card className="announcement-card"><div className="announcement-card-top"><Badge>{post.category}</Badge><div className="menu-wrap"><button className="icon-btn" aria-label={`Options for ${post.title}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={18} /></button>{menu && <div className="action-menu">{canReport && <button onClick={() => { onReport(); setMenu(false); }}><Flag size={14} />Report this post</button>}<button onClick={() => { onPin(); setMenu(false); }}><Pin size={14} />{post.pinned ? "Unpin post" : "Pin for everyone"}</button>{canEdit && <><button onClick={() => { onEdit(); setMenu(false); }}><Pencil size={14} />Edit post</button><button className="danger-menu" onClick={() => { onDelete(); setMenu(false); }}><Trash2 size={14} />Delete post</button></>}</div>}</div></div><h3>{post.title}</h3>{post.content && <p className="announcement-copy">{post.content}</p>}{Boolean(post.media?.length) && <div className="announcement-media-grid">{post.media?.filter((media) => media.url).map((media) => <button type="button" className="announcement-media-thumb" key={media.path} aria-label={`View ${media.type}: ${media.name}`} onClick={() => onOpenMedia(media)}>{media.type === "video" ? <><video src={media.url} preload="metadata" muted playsInline /><span className="announcement-video-badge"><Play size={15} /> Video</span></> : <img src={media.url} alt={media.name || post.title} />}</button>)}</div>}<div className="announcement-card-footer"><div className="author-line"><Avatar initials={post.initials} size="sm" /><div><b>{post.author}</b><small>{formatDate(post.date)}</small></div></div>{post.pinned && <span className="pinned-label"><Pin size={12} /> Pinned</span>}</div></Card>;
 }
 
 export function PackagesPage() {
@@ -383,18 +467,42 @@ export function LostFoundPage() {
 }
 
 export function HelpiesPage() {
-  const { alerts, setAlerts, currentUser, members, notify } = useApp();
+  const { alerts, setAlerts, createHelpiesRequest, currentUser, members, notify } = useApp();
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState("Medical");
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const requestLock = useRef(false);
+  const lastQuickRequest = useRef<{ type: string; at: number } | null>(null);
   useEffect(() => { if (params.get("trigger")) { setOpen(true); setParams({}, { replace: true }); } }, [params, setParams]);
   const active = alerts.filter((alert) => alert.status === "Active");
   const resolved = alerts.filter((alert) => alert.status === "Resolved");
+  const submitRequest = async (type: string, urgency: "normal" | "emergency", details = "") => {
+    if (requestLock.current) return;
+    const last = lastQuickRequest.current;
+    if (last?.type === type && Date.now() - last.at < 5000) {
+      notify("That request was just sent. Please wait a moment before sending it again.", "info");
+      return;
+    }
+    requestLock.current = true;
+    setSubmitting(true);
+    try {
+      await createHelpiesRequest(type, details.trim() || type, urgency);
+      lastQuickRequest.current = { type, at: Date.now() };
+      if (urgency === "emergency") setOpen(false);
+      setMessage("");
+      notify(urgency === "emergency" ? "Emergency request sent. Your household has been alerted." : "Help request sent to your household.", "success");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "The request could not be sent.", "error");
+    } finally {
+      requestLock.current = false;
+      setSubmitting(false);
+    }
+  };
   const trigger = (event: FormEvent) => {
     event.preventDefault();
-    const alert: Alert = { id: crypto.randomUUID(), type: kind, message: message.trim() || `I need help with a ${kind.toLowerCase()} emergency. Please check in.`, reporter: currentUser.name, reporterId: currentUser.id, date: new Date().toISOString(), status: "Active", acknowledgements: [] };
-    setAlerts((old) => [alert, ...old]); setOpen(false); setMessage(""); notify("SOS sent to your household. Someone is on their way.");
+    void submitRequest(kind, "emergency", message.trim() || `I need help with a ${kind.toLowerCase()} emergency. Please check in.`);
   };
   const acknowledge = (alert: Alert) => {
     setAlerts((old) => old.map((item) => item.id === alert.id && !item.acknowledgements.includes(currentUser.name) ? { ...item, acknowledgements: [...item.acknowledgements, currentUser.name] } : item));
@@ -402,13 +510,20 @@ export function HelpiesPage() {
   };
   return <div className="page-stack">
     <PageTitle eyebrow="LOOKING OUT FOR EACH OTHER" title="Helpies" description="A safe home is one where asking for help feels simple." />
-    <div className="safety-hero"><div className="safety-copy"><span className="safety-kicker"><ShieldCheck size={15} /> YOUR HOUSEHOLD SAFETY</span><h2>{active.length ? "Your household has an active alert" : "You're in a safe space."}</h2><p>{active.length ? `${active.length} active alert${active.length > 1 ? "s" : ""} need attention from your household.` : "If something doesn't feel right, help is only a tap away."}</p><div className="safety-members"><div className="avatar-stack">{members.slice(0, 4).map((member) => <Avatar key={member.id} initials={member.initials} color={member.color} size="sm" />)}</div><span>{members.length} people looking out for each other</span></div></div><div className="sos-orbit"><span className="sos-ring ring-one" /><span className="sos-ring ring-two" /><button className="sos-trigger" onClick={() => setOpen(true)}><Siren size={24} /><b>TRIGGER SOS</b><small>Hold on, we're here</small></button></div><div className="safety-footer"><span><span className="online-dot" /> Household members are notified</span><span>Emergency services: <a href="tel:911">911</a></span></div></div>
+    <div className="safety-hero"><div className="safety-copy"><span className="safety-kicker"><ShieldCheck size={15} /> YOUR HOUSEHOLD SAFETY</span><h2>{active.length ? "Your household has an active alert" : "You're in a safe space."}</h2><p>{active.length ? `${active.length} active request${active.length > 1 ? "s" : ""} need attention from your household.` : "If something doesn't feel right, help is only a tap away."}</p><div className="safety-members"><div className="avatar-stack">{members.slice(0, 4).map((member) => <Avatar key={member.id} initials={member.initials} color={member.color} size="sm" />)}</div><span>{members.length} people looking out for each other</span></div></div><div className="sos-orbit"><span className="sos-ring ring-one" /><span className="sos-ring ring-two" /><button className="sos-trigger" disabled={submitting} onClick={() => setOpen(true)}><Siren size={24} /><b>EMERGENCY SOS</b><small>Immediate household alert</small></button></div><div className="safety-footer"><span><span className="online-dot" /> Household members are notified</span><span>Emergency services: <a href="tel:911">911</a></span></div></div>
+    <section className="section-block quick-help-section" aria-labelledby="quick-help-title"><div className="section-heading"><div><div className="section-kicker">ONE-TAP REQUESTS</div><h2 id="quick-help-title">What do you need?</h2></div></div><div className="quick-help-grid">{[
+      { label: "I need help.", urgency: "normal" as const, icon: Users },
+      { label: "I'm not feeling well.", urgency: "normal" as const, icon: Heart },
+      { label: "I need someone to assist me.", urgency: "normal" as const, icon: HandHelping },
+      { label: "I need immediate assistance.", urgency: "emergency" as const, icon: Siren },
+      { label: "I have an emergency.", urgency: "emergency" as const, icon: TriangleAlert },
+    ].map(({ label, urgency, icon: Icon }) => <button type="button" className={`quick-help-option ${urgency === "emergency" ? "quick-help-emergency" : ""}`} key={label} disabled={submitting} onClick={() => void submitRequest(label, urgency)}><span className="quick-help-icon"><Icon size={18} /></span><span><b>{label}</b><small>{urgency === "emergency" ? "Emergency alert" : "Normal assistance"}</small></span><ArrowRight size={15} /></button>)}</div></section>
     <section className="section-block"><div className="section-heading"><div><div className="section-kicker">NEEDS ATTENTION</div><h2>Active alerts <span className="number-pill">{active.length}</span></h2></div></div>
-      {active.length ? <div className="alert-list">{active.map((alert) => <Card className="alert-card" key={alert.id}><div className="alert-severity"><span className="alert-pulse" /><Badge>Active</Badge><span className="alert-type-label">{alert.type}</span><span className="alert-time"><Clock3 size={13} />{alert.date}</span></div><h3>{alert.message}</h3><div className="alert-reported">Raised by <b>{alert.reporter}</b> · {alert.acknowledgements.length} of 5 have acknowledged</div><div className="ack-row"><div className="avatar-stack">{alert.acknowledgements.map((name) => { const person = members.find((m) => m.name === name); return <Avatar key={name} initials={person?.initials || name.split(" ").map((x) => x[0]).join("")} color={person?.color} size="sm" />; })}<span className="ack-count">{Math.max(0, 5 - alert.acknowledgements.length)} left</span></div><div className="alert-buttons">{!alert.acknowledgements.includes(currentUser.name) && <Button variant="soft" size="sm" onClick={() => acknowledge(alert)}><Check size={14} /> I'm safe</Button>}<Button variant="outline" size="sm" onClick={() => { setAlerts((old) => old.map((item) => item.id === alert.id ? { ...item, status: "Resolved" } : item)); notify("Alert marked as resolved", "info"); }}>Resolve alert</Button></div></div></Card>)}</div> : <Card className="safe-empty"><span className="safe-check"><Check size={19} /></span><div><b>No active alerts</b><p>Everyone is safe. We'll let you know if that changes.</p></div></Card>}
+      {active.length ? <div className="alert-list">{active.map((alert) => <Card className={`alert-card ${alert.urgency === "normal" ? "alert-normal" : "alert-emergency"}`} key={alert.id}><div className="alert-severity"><span className="alert-pulse" /><Badge>Active</Badge><span className="alert-type-label">{alert.type}</span><span className={`alert-urgency-label ${alert.urgency === "normal" ? "" : "is-emergency"}`}>{alert.urgency === "normal" ? "Normal assistance" : "Emergency"}</span><span className="alert-time"><Clock3 size={13} />{formatDate(alert.date)}</span></div><h3>{alert.message}</h3><div className="alert-reported">Raised by <b>{alert.reporter}</b> · {alert.acknowledgements.length} of {members.length} have acknowledged</div><div className="ack-row"><div className="avatar-stack">{alert.acknowledgements.map((name) => { const person = members.find((m) => m.name === name); return <Avatar key={name} initials={person?.initials || name.split(" ").map((x) => x[0]).join("")} color={person?.color} size="sm" />; })}<span className="ack-count">{Math.max(0, members.length - alert.acknowledgements.length)} left</span></div><div className="alert-buttons">{!alert.acknowledgements.includes(currentUser.name) && <Button variant="soft" size="sm" onClick={() => acknowledge(alert)}><Check size={14} /> I'm safe</Button>}<Button variant="outline" size="sm" onClick={() => { setAlerts((old) => old.map((item) => item.id === alert.id ? { ...item, status: "Resolved" } : item)); notify("Request marked as resolved", "info"); }}>Resolve request</Button></div></div></Card>)}</div> : <Card className="safe-empty"><span className="safe-check"><Check size={19} /></span><div><b>No active requests</b><p>Everyone is safe. If someone asks for help, it will show up here.</p></div></Card>}
     </section>
     <section className="section-block"><div className="section-heading"><div><div className="section-kicker">A RECORD OF LOOKING OUT</div><h2>Recent emergency history</h2></div><span className="count-label">{resolved.length} resolved</span></div><Card className="history-alert-list">{resolved.map((alert) => <div className="resolved-alert-row" key={alert.id}><div className="resolved-icon"><Check size={16} /></div><div className="resolved-copy"><div><b>{alert.type} alert</b><Badge>Resolved</Badge></div><p>{alert.message}</p><small>Raised by {alert.reporter} · {alert.date}</small></div><span className="acknowledged-count"><Users size={14} /> {alert.acknowledgements.length}/5 safe</span></div>)}</Card></section>
     <div className="emergency-note"><Siren size={17} /><span>In immediate danger? Contact emergency services at <a href="tel:911">911</a> first.</span></div>
-    <Modal open={open} onClose={() => setOpen(false)} title="Send a safety alert?" description="Your household will be notified right away."><Form onSubmit={trigger} className="form-stack"><div className="sos-modal-warning"><TriangleAlert size={18} /><span>Use SOS for urgent situations where you need your household's help.</span></div><Field label="What kind of emergency?"><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}>{["Medical", "Security", "Fire / Hazard", "Utility", "General Emergency"].map((x) => <option key={x}>{x}</option>)}</select></Field><Field label="What happened, and where are you?" hint="If someone is hurt or in immediate danger, say so and describe the help you need."><textarea className="textarea" rows={3} placeholder="Example: I fell near the laundry room and hurt my ankle. Can someone come help me?" value={message} onChange={(e) => setMessage(e.target.value)} /></Field><div className="sos-confirm-copy"><Users size={15} /> All 5 household members will be notified</div><ModalActions><Button variant="outline" type="button" onClick={() => setOpen(false)}>Cancel</Button><Button variant="danger" type="submit"><Siren size={16} /> Confirm SOS</Button></ModalActions></Form></Modal>
+    <Modal open={open} onClose={() => { if (!submitting) setOpen(false); }} title="Send a safety alert?" description="Your household will be notified right away."><Form onSubmit={trigger} className="form-stack"><div className="sos-modal-warning"><TriangleAlert size={18} /><span>Use SOS for urgent situations where you need your household's help.</span></div><Field label="What kind of emergency?"><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}>{["Medical", "Security", "Fire / Hazard", "Utility", "General Emergency"].map((x) => <option key={x}>{x}</option>)}</select></Field><Field label="What happened, and where are you?" hint="If someone is hurt or in immediate danger, say so and describe the help you need."><textarea className="textarea" rows={3} maxLength={1000} placeholder="Example: I fell near the laundry room and hurt my ankle. Can someone come help me?" value={message} onChange={(e) => setMessage(e.target.value)} /></Field><div className="sos-confirm-copy"><Users size={15} /> All {Math.max(0, members.length - 1)} other household members will be notified.</div><ModalActions><Button variant="outline" type="button" disabled={submitting} onClick={() => setOpen(false)}>Cancel</Button><Button variant="danger" type="submit" disabled={submitting}><Siren size={16} />{submitting ? "Sending alert…" : "Confirm SOS"}</Button></ModalActions></Form></Modal>
   </div>;
 }
 

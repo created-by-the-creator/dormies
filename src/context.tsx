@@ -3,7 +3,7 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { PushNotifications } from "@capacitor/push-notifications";
 import type { User } from "@supabase/supabase-js";
-import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type PackageItem, type Payment } from "./data";
+import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type PackageItem, type Payment } from "./data";
 import { isSupabaseConfigured, supabase } from "./supabase";
 
 type ToastInfo = { message: string; type: "success" | "error" | "info" } | null;
@@ -19,11 +19,12 @@ type ProfileRow = { id: string; full_name: string; first_name: string; middle_na
 type HouseholdProfileRow = Pick<ProfileRow, "id" | "first_name" | "email" | "avatar_color">;
 type HouseholdRow = { id: string; name: string; address: string };
 type MembershipRow = { household_id: string; role: Member["role"] };
-type AnnouncementRow = { id: string; title: string; content: string; category: string; pinned: boolean; author_id: string; created_at: string };
+type AnnouncementRow = { id: string; title: string; content: string; category: string; pinned: boolean; author_id: string; created_at: string; media?: StoredAnnouncementMedia[] | null };
+type StoredAnnouncementMedia = Omit<AnnouncementMedia, "url">;
 type PackageRow = { id: string; name: string; platform: string; courier: string; tracking: string; recipient: string; registered_by: string; received_by: string | null; received_at: string | null; status: PackageItem["status"]; image_path: string | null };
 type BillRow = { id: string; title: string; category: string; amount: number | string; due_date: string; responsible: string; status: Bill["status"]; note: string | null; created_by: string };
 type FoundItemRow = { id: string; title: string; description: string; item_type: FoundItem["type"]; category: string; location: string; reporter_id: string; image_path: string | null; created_at: string };
-type AlertRow = { id: string; emergency_type: string; message: string; status: Alert["status"]; reporter_id: string; created_at: string };
+type AlertRow = { id: string; emergency_type: string; message: string; status: Alert["status"]; reporter_id: string; created_at: string; urgency?: "normal" | "emergency" };
 type RuleRow = { id: string; title: string; detail: string; icon: string; pinned: boolean };
 type NotificationRow = { id: string; title: string; message: string; kind: string; read_at: string | null; created_at: string };
 type PaymentRow = { id: string; bill_id: string; paid_by: string; amount: number | string; payment_method: string; paid_at: string };
@@ -67,6 +68,7 @@ type AppContextValue = {
   setFoundItems: Dispatch<SetStateAction<FoundItem[]>>;
   alerts: Alert[];
   setAlerts: Dispatch<SetStateAction<Alert[]>>;
+  createHelpiesRequest: (type: string, message: string, urgency: "normal" | "emergency") => Promise<void>;
   toast: ToastInfo;
   notify: (message: string, type?: "success" | "error" | "info") => void;
   dark: boolean;
@@ -89,6 +91,11 @@ type AppContextValue = {
   changePassword: (password: string) => Promise<void>;
   signOut: () => Promise<void>;
   uploadImage: (file: File) => Promise<{ path: string; url: string }>;
+  uploadMedia: (file: File) => Promise<{ path: string; url: string }>;
+  removeUploadedMedia: (paths: string[]) => Promise<void>;
+  saveAnnouncement: (post: Announcement) => Promise<void>;
+  setAnnouncementPinned: (id: string, pinned: boolean) => Promise<void>;
+  deleteAnnouncement: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   reportAnnouncement: (post: Announcement, reason: ContentReportReason, details: string) => Promise<void>;
   getContentReports: () => Promise<ContentReport[]>;
@@ -229,18 +236,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       await PushNotifications.createChannel({
-        id: "household_updates",
-        name: "Household updates",
-        description: "New household posts and notifications",
-        importance: 3,
-        vibration: true,
+        id: "household_updates", name: "Household updates",
+        description: "Routine Board, Lost & Found, and household notifications",
+        importance: 3, vibration: true,
       });
       await PushNotifications.createChannel({
-        id: "helpies_urgent",
-        name: "Helpies emergency alerts",
-        description: "Urgent Helpies SOS alerts from your household",
-        importance: 5,
-        vibration: true,
+        id: "helpies_emergency", name: "Helpies emergency alerts",
+        description: "High-priority emergency requests with the distinct Dormies alert sound",
+        importance: 5, sound: "helpies_emergency.wav", vibration: true,
       });
 
       await addListener(() => PushNotifications.addListener("registration", ({ value }) => {
@@ -274,7 +277,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             id: Math.max(1, Date.now() % 2147483647),
             title,
             body,
-            channelId: urgent ? "helpies_urgent" : "household_updates",
+            channelId: urgent ? "helpies_emergency" : "household_updates",
             extra: { route: notification.data?.route },
           }],
         }).catch((error: unknown) => {
@@ -436,7 +439,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const billRows = (billResult.data || []) as BillRow[];
     const foundRows = (foundResult.data || []) as FoundItemRow[];
     const alertRows = (alertResult.data || []) as AlertRow[];
-    const imagePaths = [...packageRows.map((row) => row.image_path), ...foundRows.map((row) => row.image_path)].filter((path): path is string => Boolean(path));
+    const imagePaths = [
+      ...packageRows.map((row) => row.image_path),
+      ...foundRows.map((row) => row.image_path),
+      ...announcementRows.flatMap((row) => (row.media || []).map((media) => media.path)),
+    ].filter((path): path is string => Boolean(path));
     const signedImageUrls = new Map<string, string>();
     if (imagePaths.length) {
       const signedResult = await client.storage.from("household-media").createSignedUrls(imagePaths, 3600);
@@ -460,7 +467,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const nextAnnouncements: Announcement[] = announcementRows.map((row) => {
       const author = profileById.get(row.author_id);
-      return { id: row.id, title: row.title, content: row.content, category: row.category, author: author?.first_name || "", initials: initialsFor(author?.first_name || ""), date: row.created_at, pinned: row.pinned, authorId: row.author_id };
+      return {
+        id: row.id, title: row.title, content: row.content, category: row.category,
+        author: author?.first_name || "", initials: initialsFor(author?.first_name || ""),
+        date: row.created_at, pinned: row.pinned, authorId: row.author_id,
+        media: (row.media || []).map((media) => ({ ...media, url: signedImageUrls.get(media.path) || "" })),
+      };
     });
     const nextPackages: PackageItem[] = packageRows.map((row) => ({
       id: row.id, name: row.name, platform: row.platform, courier: row.courier, tracking: row.tracking,
@@ -478,7 +490,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       image: row.image_path ? signedImageUrls.get(row.image_path) || "" : "", imagePath: row.image_path || undefined, reporterId: row.reporter_id,
     }));
     const nextAlerts: Alert[] = alertRows.map((row) => ({
-      id: row.id, type: row.emergency_type, message: row.message, status: row.status,
+      id: row.id, type: row.emergency_type, message: row.message, status: row.status, urgency: row.urgency === "normal" ? "normal" : "emergency",
       reporter: profileById.get(row.reporter_id)?.first_name || "", date: row.created_at,
       acknowledgements: namesByAlert.get(row.id) || [], reporterId: row.reporter_id,
     }));
@@ -1063,15 +1075,109 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearAccount();
   }, [clearAccount, currentUser.id]);
 
-  const uploadImage = useCallback(async (file: File) => {
-    if (!currentHousehold || !currentUser.id) throw new Error("Join a household before uploading an image.");
+  const uploadMedia = useCallback(async (file: File) => {
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const inferredType = file.type || ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", mp4: "video/mp4" } as Record<string, string>)[extension || ""] || "";
+    const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    const videoTypes = ["video/mp4"];
+    const isImage = imageTypes.includes(inferredType);
+    const isVideo = videoTypes.includes(inferredType);
+    if (!isImage && !isVideo) throw new Error("Choose a JPG, PNG, WEBP, or MP4 file.");
+    if (file.size > (isVideo ? 100 : 15) * 1024 * 1024) {
+      throw new Error(isVideo ? "Videos must be 100 MB or smaller." : "Images must be 15 MB or smaller.");
+    }
+    if (!currentHousehold || !currentUser.id) throw new Error("Join a household before uploading media.");
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
     const path = `${currentHousehold.id}/${currentUser.id}/${crypto.randomUUID()}-${safeName}`;
-    const { data, error } = await getClient().storage.from("household-media").upload(path, file, { contentType: file.type, upsert: false });
+    const storage = getClient().storage.from("household-media");
+    const { data, error } = await storage.upload(path, file, { contentType: inferredType, upsert: false });
     if (error) throw error;
-    const { data: signed, error: signedError } = await getClient().storage.from("household-media").createSignedUrl(data.path, 3600);
-    if (signedError) throw signedError;
+    const { data: signed, error: signedError } = await storage.createSignedUrl(data.path, 3600);
+    if (signedError) {
+      await storage.remove([data.path]);
+      throw signedError;
+    }
     return { path: data.path, url: signed.signedUrl };
+  }, [currentHousehold, currentUser.id]);
+
+  const uploadImage = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) throw new Error("Choose a JPG, PNG, or WEBP image.");
+    return uploadMedia(file);
+  }, [uploadMedia]);
+
+  const removeUploadedMedia = useCallback(async (paths: string[]) => {
+    if (!currentHousehold || !currentUser.id) throw new Error("Sign in to manage uploaded media.");
+    const ownedPaths = paths.filter((path) => path.startsWith(`${currentHousehold.id}/${currentUser.id}/`));
+    if (ownedPaths.length !== paths.length) throw new Error("You can only remove media you uploaded to this household.");
+    if (!ownedPaths.length) return;
+    const { error } = await getClient().storage.from("household-media").remove(ownedPaths);
+    if (error) throw error;
+  }, [currentHousehold, currentUser.id]);
+
+  const saveAnnouncement = useCallback(async (post: Announcement) => {
+    if (!currentHousehold || !currentUser.id) throw new Error("Join a household before posting to the Board.");
+    if (post.authorId && post.authorId !== currentUser.id) throw new Error("You can only edit your own Board posts.");
+    const previous = announcementsRef.current.find((item) => item.id === post.id);
+    if (previous && previous.authorId !== currentUser.id) throw new Error("You can only edit your own Board posts.");
+    const storage = getClient().storage.from("household-media");
+    const media: StoredAnnouncementMedia[] = (post.media || []).map(({ url: _url, ...item }) => item);
+    const row = {
+      id: post.id,
+      household_id: currentHousehold.id,
+      title: post.title.trim(),
+      content: post.content.trim(),
+      category: post.category,
+      pinned: post.pinned,
+      author_id: currentUser.id,
+      media,
+    };
+    const result = previous
+      ? await getClient().from("announcements").update(row)
+        .eq("id", post.id).eq("household_id", currentHousehold.id).eq("author_id", currentUser.id).select("id").maybeSingle()
+      : await getClient().from("announcements").insert(row).select("id").maybeSingle();
+    if (result.error) throw result.error;
+    if (!result.data) throw new Error("The Board post was not saved. Check that you still have permission to edit it.");
+    const nextPost = { ...post, title: row.title, content: row.content, authorId: currentUser.id };
+    const next = previous
+      ? announcementsRef.current.map((item) => item.id === post.id ? nextPost : item)
+      : [nextPost, ...announcementsRef.current];
+    announcementsRef.current = next;
+    setAnnouncementsState(next);
+    const retained = new Set(media.map((item) => item.path));
+    const removed = (previous?.media || []).map((item) => item.path).filter((path) => !retained.has(path));
+    if (removed.length) {
+      const { error } = await storage.remove(removed);
+      if (error) notify(`The post was saved, but removed media could not be deleted. ${messageOf(error)}`, "error");
+    }
+  }, [currentHousehold, currentUser.id, notify]);
+
+  const deleteAnnouncement = useCallback(async (id: string) => {
+    if (!currentHousehold || !currentUser.id) throw new Error("Join a household before editing the Board.");
+    const post = announcementsRef.current.find((item) => item.id === id);
+    if (!post || post.authorId !== currentUser.id) throw new Error("You can only delete your own Board posts.");
+    const { data, error } = await getClient().from("announcements").delete()
+      .eq("id", id).eq("household_id", currentHousehold.id).eq("author_id", currentUser.id).select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("The Board post could not be deleted. Check that you still have permission to remove it.");
+    const next = announcementsRef.current.filter((item) => item.id !== id);
+    announcementsRef.current = next;
+    setAnnouncementsState(next);
+    const paths = (post.media || []).map((item) => item.path);
+    if (paths.length) {
+      const { error: storageError } = await getClient().storage.from("household-media").remove(paths);
+      if (storageError) notify(`The post was removed, but its media could not be deleted. ${messageOf(storageError)}`, "error");
+    }
+  }, [currentHousehold, currentUser.id, notify]);
+
+  const setAnnouncementPinned = useCallback(async (id: string, pinned: boolean) => {
+    if (!currentHousehold || !currentUser.id) throw new Error("Join a household before updating the Board.");
+    const { data, error } = await getClient().from("announcements").update({ pinned })
+      .eq("id", id).eq("household_id", currentHousehold.id).select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("The post could not be updated.");
+    const next = announcementsRef.current.map((item) => item.id === id ? { ...item, pinned } : item);
+    announcementsRef.current = next;
+    setAnnouncementsState(next);
   }, [currentHousehold, currentUser.id]);
 
   const markAllNotificationsRead = useCallback(async () => {
@@ -1142,6 +1248,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     announcements: (item: Announcement, householdId: string, user: Member) => ({
       id: item.id, household_id: householdId, title: item.title, content: item.content,
       category: item.category, pinned: item.pinned, author_id: item.authorId || user.id,
+      media: (item.media || []).map(({ url: _url, ...stored }) => stored),
     }),
     packages: (item: PackageItem, householdId: string, user: Member) => ({
       id: item.id, household_id: householdId, name: item.name, platform: item.platform, courier: item.courier,
@@ -1161,7 +1268,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     emergency_alerts: (item: Alert, householdId: string, user: Member) => ({
       id: item.id, household_id: householdId, emergency_type: item.type, message: item.message,
-      status: item.status, reporter_id: item.reporterId || user.id,
+      status: item.status, reporter_id: item.reporterId || user.id, urgency: item.urgency || "emergency",
     }),
   };
 
@@ -1208,6 +1315,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })();
   };
 
+  const createHelpiesRequest = useCallback(async (type: string, message: string, urgency: "normal" | "emergency") => {
+    const activeHousehold = householdRef.current;
+    const activeUser = userRef.current;
+    if (!activeHousehold || !activeUser.id) throw new Error("Join a household before requesting help.");
+    const alert: Alert = {
+      id: crypto.randomUUID(), type, message: message.trim() || type, reporter: activeUser.name,
+      reporterId: activeUser.id, date: new Date().toISOString(), status: "Active", acknowledgements: [], urgency,
+    };
+    await syncRows("emergency_alerts", [], [alert], activeHousehold.id, encoders.emergency_alerts, activeUser);
+    const next = [alert, ...alertsRef.current];
+    alertsRef.current = next;
+    setAlertsState(next);
+  }, []);
+
   const value: AppContextValue = {
     configured: isSupabaseConfigured,
     loading,
@@ -1232,6 +1353,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setFoundItems,
     alerts,
     setAlerts,
+    createHelpiesRequest,
     toast,
     notify,
     dark,
@@ -1254,6 +1376,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     changePassword,
     signOut,
     uploadImage,
+    uploadMedia,
+    removeUploadedMedia,
+    saveAnnouncement,
+    setAnnouncementPinned,
+    deleteAnnouncement,
     markAllNotificationsRead,
     reportAnnouncement,
     getContentReports,

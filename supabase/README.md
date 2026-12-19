@@ -20,6 +20,24 @@ Apply `202612170001_realtime_household_updates.sql` as well. If you already ran 
 
 Realtime subscriptions update the app while it is open. Android background notifications use Firebase Cloud Messaging (FCM); complete the setup below to enable delivery while the app is backgrounded or closed.
 
+## Board photo and video posts
+
+Apply `202612190002_board_media.sql` before deploying the frontend update. The migration adds an optional media list to existing Board rows and configures the existing private `household-media` bucket for JPEG, PNG, WEBP, GIF, and MP4 uploads (100 MB server-enforced per file). Storage policies limit reads to household members and writes/deletes to each member's own household folder. Existing package and Lost & Found media continue to use the same bucket.
+
+Board posts can include up to five attachments and 100 MB total. The app limits images to 15 MB each and checks that MP4 videos are at most one minute before upload. It shows previews, upload progress, signed previews for household members, and cleans up removed attachments when possible. Apply this migration before releasing the updated web or mobile clients so existing clients and older posts remain compatible.
+
+## Helpies quick requests and emergency priority
+
+Apply `202612190003_helpies_and_activity_notifications.sql` before deploying the Helpies update. Existing alerts default to emergency; new quick requests store `normal` or `emergency` urgency in the existing `emergency_alerts` table. Household members also receive one persisted in-app notification per request. Normal assistance uses the standard notification channel; emergency requests use high-priority Android delivery and a distinct `helpies_emergency.wav` sound channel. Device notification permissions, silent mode, Do Not Disturb, and operating-system controls remain authoritative.
+
+Deploy the updated push sender after applying the migration:
+
+```powershell
+supabase functions deploy send-household-push
+```
+
+Build and install the Android client to create the emergency notification channel with the included sound asset.
+
 ## Android background push notifications
 
 The Android client registers its FCM token in `public.device_push_tokens`. Database triggers send Board posts, Helpies SOS alerts, and notification records through the `send-household-push` Edge Function. Helpies uses a high-priority notification channel; routine updates use the normal-sound channel. A Helpies lock-screen alert intentionally uses generic text and does not expose the SOS message.
