@@ -1,6 +1,7 @@
 import { getAdminClient, corsHeaders } from "../_shared/anonymize-user.ts";
 
 type JsonRecord = Record<string, unknown>;
+type PushKind = "announcement" | "notification" | "helpies" | "bill";
 
 type FirebaseServiceAccount = {
   project_id: string;
@@ -141,7 +142,7 @@ async function sendToDevice(
   title: string,
   body: string,
   route: string,
-  kind: "announcement" | "notification" | "helpies",
+  kind: PushKind,
 ) {
   const urgent = kind === "helpies";
   const response = await fetch(
@@ -223,7 +224,7 @@ Deno.serve(async (request) => {
     let title: string;
     let body: string;
     let route: string;
-    let kind: "announcement" | "notification" | "helpies";
+    let kind: PushKind;
     if (table === "emergency_alerts") {
       title = "Helpies emergency alert";
       body = "A housemate sent a Helpies SOS. Open Dormies for details.";
@@ -235,10 +236,15 @@ Deno.serve(async (request) => {
       route = "/app/board";
       kind = "announcement";
     } else {
-      title = "Dormies notification";
-      body = "You have a new household notification. Open Dormies to view it.";
-      route = "/app/notifications";
-      kind = "notification";
+      // DueBuddy reminders are stored as per-user notification rows so every
+      // housemate gets one. Show the bill details and open the bills page.
+      const billReminder = stringValue(record.kind) === "bill";
+      title = stringValue(record.title) || (billReminder ? "Bill reminder" : "Dormies notification");
+      body = stringValue(record.message) || (billReminder
+        ? "An upcoming household bill needs attention."
+        : "You have a new household notification. Open Dormies to view it.");
+      route = billReminder ? "/app/bills" : "/app/notifications";
+      kind = billReminder ? "bill" : "notification";
     }
 
     const serviceAccount = getServiceAccount();

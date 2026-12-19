@@ -3,11 +3,24 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowDownUp, ArrowRight, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Plus, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
+import { ArrowDownToLine, ArrowDownUp, ArrowRight, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Plus, QrCode, ScanLine, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
 import { useApp } from "./context";
 import { Avatar, Badge, BrandLogo, Button, Card, EmptyState, Field, FilterPills, Form, inputClass, Modal, ModalActions, PageTitle, SearchBox } from "./components";
-import { formatDate, formatPeso, type Alert, type Announcement, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type PackageItem } from "./data";
+import { InviteQrCode, InviteQrScanner } from "./qr";
+import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type PackageItem } from "./data";
 const textInput = (props: React.InputHTMLAttributes<HTMLInputElement>) => <input className={inputClass} {...props} />;
+const isIosDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent)
+  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const landingFeatures = [
+  { icon: FileText, title: "The Board", description: "Share household updates and keep important notes easy to find." },
+  { icon: CircleDollarSign, title: "DueBuddy", description: "Keep shared bills, due dates, and payment history together." },
+  { icon: Package, title: "PackagePal", description: "Log deliveries so housemates know what has arrived." },
+  { icon: MapPin, title: "Lost & Found", description: "Post household items and help them find their way back." },
+  { icon: ShieldCheck, title: "Helpies", description: "Send a household safety alert when someone needs help." },
+  { icon: Users, title: "Household tools", description: "Set up your household, manage invitations, and share house rules." },
+];
+const apkDownloadPath = "/Dormies_V1.apk";
 
 export function NotificationsPage() {
   const { notifications, markAllNotificationsRead, notify } = useApp();
@@ -283,6 +296,13 @@ export function PackagesPage() {
   </div>;
 }
 
+function BillDueSoon({ due, status }: { due: string; status: Bill["status"] }) {
+  const days = status === "Upcoming" ? daysUntilDue(due) : null;
+  if (days === null || days < 0 || days > 3) return null;
+  const label = days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due in ${days} days`;
+  return <span className="bill-due-soon"><Clock3 size={12} /> {label}</span>;
+}
+
 export function BillsPage() {
   const { bills, setBills, members, payments, currentUser, recordPayment, notify } = useApp();
   const [category, setCategory] = useState("All");
@@ -333,7 +353,7 @@ export function BillsPage() {
       <Card className="bill-stat bill-stat-paid"><span className="bill-stat-icon"><Check size={18} /></span><small>Paid this month</small><strong>{formatPeso(paid)}</strong><span>{monthPayments.length} payments recorded</span></Card>
     </div>
     <Card className="list-toolbar bill-toolbar"><SearchBox value={search} onChange={setSearch} placeholder="Search bills or members" /><div className="filter-stack"><label className="sort-control"><ArrowDownUp size={13} /><span>Sort by</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort bills"><option value="due">Due date</option><option value="amount-desc">Amount: high to low</option><option value="amount-asc">Amount: low to high</option></select></label><FilterPills options={categories} value={category} onChange={setCategory} /><FilterPills options={["All", "Upcoming", "Paid", "Overdue"]} value={status} onChange={setStatus} /></div></Card>
-    <div className="bill-list">{filtered.length ? filtered.map((bill) => <Card className="bill-row" key={bill.id}><div className={`bill-category-icon bill-cat-${bill.category.split(" ")[0].toLowerCase()}`}>{bill.category === "Rent" ? "⌂" : bill.category === "Electricity" ? "ϟ" : bill.category === "Water" ? "◌" : bill.category.startsWith("WiFi") ? "⌁" : "✳"}</div><div className="bill-main"><div className="bill-title-line"><h3>{bill.title}</h3><Badge>{bill.status}</Badge></div><p>{bill.category}{bill.note ? ` · ${bill.note}` : ""}</p><div className="bill-meta"><span><CalendarDays size={13} /> Due {formatDate(bill.due)}</span><span><Users size={13} /> {bill.responsible}</span></div></div><strong className="bill-amount">{formatPeso(bill.amount)}</strong><div className="bill-actions"><button className="icon-btn" title="Edit bill" onClick={() => openAdd(bill)}><Pencil size={16} /></button>{bill.status !== "Paid" && <Button size="sm" variant="soft" onClick={() => { setSelected(bill); setPaidBy(currentUser.name); setPaymentMethod("Bank transfer"); setModal("payment"); }}>Record payment</Button>}</div></Card>) : <EmptyState title="No bills match" description="Try a different search or add a new household bill." action={<Button size="sm" onClick={() => openAdd()}>Add a bill</Button>} />}</div>
+    <div className="bill-list">{filtered.length ? filtered.map((bill) => <Card className="bill-row" key={bill.id}><div className={`bill-category-icon bill-cat-${bill.category.split(" ")[0].toLowerCase()}`}>{bill.category === "Rent" ? "⌂" : bill.category === "Electricity" ? "ϟ" : bill.category === "Water" ? "◌" : bill.category.startsWith("WiFi") ? "⌁" : "✳"}</div><div className="bill-main"><div className="bill-title-line"><h3>{bill.title}</h3><BillDueSoon due={bill.due} status={bill.status} /><Badge>{bill.status}</Badge></div><p>{bill.category}{bill.note ? ` · ${bill.note}` : ""}</p><div className="bill-meta"><span><CalendarDays size={13} /> Due {formatDate(bill.due)}</span><span><Users size={13} /> {bill.responsible}</span></div></div><strong className="bill-amount">{formatPeso(bill.amount)}</strong><div className="bill-actions"><button className="icon-btn" title="Edit bill" onClick={() => openAdd(bill)}><Pencil size={16} /></button>{bill.status !== "Paid" && <Button size="sm" variant="soft" onClick={() => { setSelected(bill); setPaidBy(currentUser.name); setPaymentMethod("Bank transfer"); setModal("payment"); }}>Record payment</Button>}</div></Card>) : <EmptyState title="No bills match" description="Try a different search or add a new household bill." action={<Button size="sm" onClick={() => openAdd()}>Add a bill</Button>} />}</div>
     <div className="payment-history-link"><span><Clock3 size={16} /> Payments help everyone stay on the same page.</span><button className="text-link" onClick={() => setModal("history")}>View payment history <ArrowRight size={14} /></button></div>
     <Modal open={modal === "add" || modal === "edit"} onClose={() => setModal(null)} title={modal === "edit" ? "Edit bill" : "Add a household bill"} description="Add the details your housemates need to plan ahead."><Form onSubmit={submitBill} className="form-stack"><Field label="Bill name">{textInput({ placeholder: "Bill name", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })}</Field><div className="field-row"><Field label="Category"><select className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{categories.slice(1).map((x) => <option key={x}>{x}</option>)}</select></Field><Field label="Amount (₱)">{textInput({ type: "number", min: 1, placeholder: "0", required: true, value: form.amount, onChange: (e) => setForm({ ...form, amount: e.target.value }) })}</Field></div><div className="field-row"><Field label="Due date">{textInput({ type: "date", required: true, value: form.due, onChange: (e) => setForm({ ...form, due: e.target.value }) })}</Field><Field label="Responsible member"><select className="input" value={form.responsible} onChange={(e) => setForm({ ...form, responsible: e.target.value })}>{["Everyone", ...members.map((member) => member.name)].map((name) => <option key={name}>{name}</option>)}</select></Field></div><Field label="Note (optional)">{textInput({ placeholder: "Add a helpful detail", value: form.note, onChange: (e) => setForm({ ...form, note: e.target.value }) })}</Field><ModalActions><Button variant="outline" type="button" onClick={() => setModal(null)}>Cancel</Button><Button type="submit">{modal === "edit" ? "Save changes" : "Add bill"}</Button></ModalActions></Form></Modal>
     <Modal open={modal === "payment"} onClose={() => setModal(null)} title="Record a payment" description="Keep a simple record for the whole household."><Form onSubmit={submitPayment} className="form-stack"><div className="payment-confirm"><span className="bill-category-icon bill-cat-rent"><WalletCards size={20} /></span><div><b>{selected?.title}</b><small>{selected ? formatPeso(selected.amount) : ""} · Due {selected ? formatDate(selected.due) : ""}</small></div></div><Field label="Paid by"><select className="input" value={paidBy} onChange={(event) => setPaidBy(event.target.value)}>{members.map((member) => <option key={member.id}>{member.name}</option>)}</select></Field><Field label="Payment method"><select className="input" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option>Bank transfer</option><option>Cash</option><option>GCash</option><option>Maya</option></select></Field><ModalActions><Button variant="outline" type="button" onClick={() => setModal(null)}>Cancel</Button><Button type="submit"><Check size={16} /> Confirm payment</Button></ModalActions></Form></Modal>
@@ -436,7 +456,7 @@ export function ProfilePage() {
     </aside></div>
     <Modal open={modal === "profile"} onClose={() => setModal(null)} title="Edit your profile"><Form onSubmit={saveProfile} className="form-stack"><Field label="Last name">{textInput({ required: true, autoComplete: "family-name", value: lastName, onChange: (e) => setLastName(e.target.value) })}</Field><Field label="First name">{textInput({ required: true, autoComplete: "given-name", value: firstName, onChange: (e) => setFirstName(e.target.value) })}</Field><Field label="Middle name (optional)">{textInput({ autoComplete: "additional-name", value: middleName, onChange: (e) => setMiddleName(e.target.value) })}</Field><Field label="Email address">{textInput({ type: "email", required: true, value: email, onChange: (e) => setEmail(e.target.value) })}</Field><ModalActions><Button variant="outline" type="button" onClick={() => setModal(null)}>Cancel</Button><Button type="submit">Save changes</Button></ModalActions></Form></Modal>
     <Modal open={modal === "password"} onClose={() => setModal(null)} title="Change password" description="Choose a new password for your account."><Form onSubmit={savePassword} className="form-stack"><Field label="New password">{textInput({ type: "password", required: true, minLength: 8, value: password, onChange: (event) => setPassword(event.target.value) })}</Field><Field label="Confirm new password">{textInput({ type: "password", required: true, minLength: 8, value: confirmPassword, onChange: (event) => setConfirmPassword(event.target.value) })}</Field><ModalActions><Button variant="outline" type="button" onClick={() => setModal(null)}>Cancel</Button><Button type="submit">Update password</Button></ModalActions></Form></Modal>
-    <Modal open={modal === "invite"} onClose={() => setModal(null)} title={canManage ? "Invite someone home" : "Household invitation"} description={canManage ? "Share this code with someone you trust." : "Ask an Owner or Admin for the current invitation code."}><div className="invite-code-panel"><span>YOUR HOUSEHOLD CODE</span><strong>{canManage ? inviteCode || "Loading…" : "••••••"}</strong><small>Anyone with this code can join your household.</small></div>{canManage && <div className="invite-actions"><Button variant="outline" onClick={copyInvite}>{copied ? <Check size={15} /> : <FileText size={15} />}{copied ? "Copied" : "Copy code"}</Button><Button variant="soft" onClick={() => void generateInvite()}>Generate new code</Button></div>}<ModalActions><Button variant="outline" onClick={() => setModal(null)}>Done</Button></ModalActions></Modal>
+    <Modal open={modal === "invite"} onClose={() => setModal(null)} title={canManage ? "Invite someone home" : "Household invitation"} description={canManage ? "Share this code with someone you trust." : "Ask an Owner or Admin for the current invitation code."}><div className="invite-code-panel"><span>YOUR HOUSEHOLD CODE</span><strong>{canManage ? inviteCode || "Loading…" : "••••••"}</strong><small>Anyone with this code can join your household.</small></div>{canManage && inviteCode && <div className="invite-qr-share"><InviteQrCode code={inviteCode} size={160} /><div><b>Scan to join</b><p>Have a housemate open Dormies → Household → Join household → Scan QR code.</p></div></div>}{canManage && <div className="invite-actions"><Button variant="outline" onClick={copyInvite}>{copied ? <Check size={15} /> : <FileText size={15} />}{copied ? "Copied" : "Copy code"}</Button><Button variant="soft" onClick={() => void generateInvite()}>Generate new code</Button></div>}<ModalActions><Button variant="outline" onClick={() => setModal(null)}>Done</Button></ModalActions></Modal>
     <Modal open={modal === "leave"} onClose={() => setModal(null)} title="Leave this household?" description="You’ll lose access to this household’s shared information."><div className="confirm-box"><TriangleAlert size={19} /><p>This action can’t be undone. You can rejoin if an Owner or Admin invites you again.</p></div><ModalActions><Button variant="outline" onClick={() => setModal(null)}>Stay here</Button><Button variant="danger" onClick={() => { void leaveHousehold().then(() => { setModal(null); notify("You left the household.", "info"); navigate("/app/household"); }).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not leave the household.", "error")); }}>Leave household</Button></ModalActions></Modal>
     <Modal open={modal === "logout"} onClose={() => setModal(null)} title="Log out of Dormies?" description="You can sign in again whenever you need."><ModalActions><Button variant="outline" onClick={() => setModal(null)}>Cancel</Button><Button variant="danger" onClick={() => { void signOut().then(() => navigate("/welcome")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not sign out.", "error")); }}>Log out</Button></ModalActions></Modal>
     <Modal open={Boolean(memberToRemove)} onClose={() => setMemberToRemove(null)} title="Remove household member?" description="They’ll lose access to this household’s shared space."><div className="form-stack"><p className="confirm-copy"><b>{memberToRemove?.name}</b> will be removed from {currentHousehold?.name || "the household"} and can rejoin with a valid invitation code.</p><ModalActions><Button variant="outline" onClick={() => setMemberToRemove(null)}>Cancel</Button><Button variant="danger" onClick={() => void confirmRemoveMember()}>Remove member</Button></ModalActions></div></Modal>
@@ -451,6 +471,9 @@ function MemberActionsMenu({ memberName, onRemove }: { memberName: string; onRem
 export function HouseholdPage() {
   const { currentHousehold, members, currentUser, createHousehold, deleteHousehold, joinHousehold, rotateInvite, notify } = useApp();
   const [code, setCode] = useState("");
+  const [qrOpen, setQrOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [joiningFromQr, setJoiningFromQr] = useState(false);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [tab, setTab] = useState("My household");
@@ -461,7 +484,19 @@ export function HouseholdPage() {
   const hasHousehold = Boolean(currentHousehold);
   const tabs = hasHousehold ? ["My household"] : ["My household", "Create household", "Join household"];
   const create = (event: FormEvent) => { event.preventDefault(); if (!name.trim() || !address.trim()) return; void createHousehold(name, address).then(() => { notify(`${name} is ready to call home`); setTab("My household"); setName(""); setAddress(""); }).catch((error: unknown) => notify(error instanceof Error ? error.message : "The household could not be created.", "error")); };
-  const join = (event: FormEvent) => { event.preventDefault(); if (code.length !== 6) return; void joinHousehold(code).then(() => { notify("You joined the household."); setTab("My household"); setCode(""); }).catch((error: unknown) => notify(error instanceof Error ? error.message : "The invitation code could not be joined.", "error")); };
+  const joinWithCode = (inviteCode: string) => {
+    if (inviteCode.length !== 6 || joiningFromQr) return;
+    setJoiningFromQr(true);
+    void joinHousehold(inviteCode).then(() => {
+      notify("You joined the household.");
+      setTab("My household");
+      setCode("");
+      setScannerOpen(false);
+    }).catch((error: unknown) => notify(error instanceof Error ? error.message : "The invitation code could not be joined.", "error"))
+      .finally(() => setJoiningFromQr(false));
+  };
+  const join = (event: FormEvent) => { event.preventDefault(); joinWithCode(code); };
+  const onQrDetected = (detected: string) => { setScannerOpen(false); setCode(detected); joinWithCode(detected); };
   const generateInvite = async () => { try { await rotateInvite(); notify("Invitation code updated"); } catch (error) { notify(error instanceof Error ? error.message : "The invitation code could not be updated.", "error"); } };
   const confirmDelete = async () => {
     if (!currentHousehold || deleteConfirmation.trim() !== currentHousehold.name) return;
@@ -479,10 +514,20 @@ export function HouseholdPage() {
     }
   };
   return <div className="page-stack"><PageTitle eyebrow="A PLACE THAT FEELS LIKE YOURS" title="Your household" description="Set up a shared space and make home work better for everyone." /><div className="setup-tabs"><FilterPills options={tabs} value={tab} onChange={setTab} /></div>
-    {tab === "My household" && (hasHousehold ? <div className="household-setup-grid"><Card className="household-setup-card setup-house"><span className="setup-large-icon">⌂</span><div className="section-kicker">CURRENT HOUSEHOLD</div><h2>{currentHousehold?.name}</h2><p>{currentHousehold?.address}</p><div className="setup-house-meta"><span><Users size={15} /> {members.length} members</span><Badge>{currentUser.role}</Badge></div><div className="setup-members">{members.slice(0, 4).map((member) => <Avatar key={member.id} initials={member.initials} color={member.color} />)}{members.length > 4 && <span>+{members.length - 4}</span>}</div><div className="setup-form-note"><ShieldCheck size={16} /> Leave this household before joining or creating another one.</div></Card><Card className="household-setup-card invite-management"><div className="invite-icon"><FileText size={18} /></div><h3>Invitation code</h3><p>{canManage ? "Share this six-character code privately with someone who lives with you." : "Ask an Owner or Admin to share the current invitation code with you."}</p><div className="invite-code-inline"><strong>{canManage ? currentHousehold?.inviteCode || "Unavailable" : "••••••"}</strong>{canManage && currentHousehold?.inviteCode && <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(currentHousehold.inviteCode).then(() => notify("Invitation code copied")).catch(() => notify("Could not copy the invitation code.", "error")); }}><FileText size={14} /> Copy</Button>}</div>{canManage ? <button className="text-link" onClick={() => void generateInvite()}>Generate a new code <ArrowRight size={14} /></button> : <span className="role-help-note">Only Owners and Admins can manage invitation codes.</span>}</Card></div> : <Card className="household-empty"><EmptyState title="You're not part of a household yet" description="Create a shared space or enter an invitation code from someone you live with." action={<div className="household-empty-actions"><Button size="sm" onClick={() => setTab("Create household")}>Create a household</Button><Button size="sm" variant="outline" onClick={() => setTab("Join household")}>Join with a code</Button></div>} /></Card>)}
+    {tab === "My household" && (hasHousehold ? <div className="household-setup-grid"><Card className="household-setup-card setup-house"><span className="setup-large-icon">⌂</span><div className="section-kicker">CURRENT HOUSEHOLD</div><h2>{currentHousehold?.name}</h2><p>{currentHousehold?.address}</p><div className="setup-house-meta"><span><Users size={15} /> {members.length} members</span><Badge>{currentUser.role}</Badge></div><div className="setup-members">{members.slice(0, 4).map((member) => <Avatar key={member.id} initials={member.initials} color={member.color} />)}{members.length > 4 && <span>+{members.length - 4}</span>}</div><div className="setup-form-note"><ShieldCheck size={16} /> Leave this household before joining or creating another one.</div></Card><Card className="household-setup-card invite-management"><div className="invite-icon"><FileText size={18} /></div><h3>Invitation code</h3><p>{canManage ? "Share this six-character code privately with someone who lives with you." : "Ask an Owner or Admin to share the current invitation code with you."}</p><div className="invite-code-inline"><strong>{canManage ? currentHousehold?.inviteCode || "Unavailable" : "••••••"}</strong>{canManage && currentHousehold?.inviteCode && <span className="invite-code-inline-actions"><Button size="sm" variant="outline" onClick={() => setQrOpen(true)}><QrCode size={14} /> QR</Button><Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(currentHousehold.inviteCode).then(() => notify("Invitation code copied")).catch(() => notify("Could not copy the invitation code.", "error")); }}><FileText size={14} /> Copy</Button></span>}</div>{canManage ? <div className="invite-management-links"><button className="text-link" onClick={() => setQrOpen(true)}>Show QR code <QrCode size={14} /></button><button className="text-link" onClick={() => void generateInvite()}>Generate a new code <ArrowRight size={14} /></button></div> : <span className="role-help-note">Only Owners and Admins can manage invitation codes.</span>}</Card></div> : <Card className="household-empty"><EmptyState title="You're not part of a household yet" description="Create a shared space or enter an invitation code from someone you live with." action={<div className="household-empty-actions"><Button size="sm" onClick={() => setTab("Create household")}>Create a household</Button><Button size="sm" variant="outline" onClick={() => setTab("Join household")}>Join with a code</Button></div>} /></Card>)}
     {tab === "My household" && hasHousehold && currentUser.role === "Owner" && <Card className="household-danger-card"><div><h3>Delete household</h3><p>Permanently remove this household and its shared information. All members will be able to create or join another household.</p></div><Button variant="danger" size="sm" onClick={() => { setDeleteConfirmation(""); setDeleteOpen(true); }}><Trash2 size={14} /> Delete household</Button></Card>}
     {tab === "Create household" && <Card className="setup-form-card"><div className="setup-step">01 <span>NEW BEGINNINGS</span></div><h2>Create a household</h2><p>Start a shared space for the people you live with.</p><Form onSubmit={create} className="form-stack setup-form"><Field label="Household name" hint="Pick a name your household will recognize.">{textInput({ required: true, placeholder: "Household name", value: name, onChange: (e) => setName(e.target.value) })}</Field><Field label="Address / unit details">{textInput({ required: true, placeholder: "Address or unit details", value: address, onChange: (e) => setAddress(e.target.value) })}</Field><div className="setup-form-note"><ShieldCheck size={16} /> You'll become the Owner and can invite housemates.</div><Button type="submit">Create household <ArrowRight size={16} /></Button></Form></Card>}
-    {tab === "Join household" && <Card className="setup-form-card"><div className="setup-step">02 <span>COME ON IN</span></div><h2>Join a household</h2><p>Enter the invitation code shared by an Owner or Admin.</p><Form onSubmit={join} className="form-stack setup-form"><Field label="Six-character invite code" hint={`${code.length}/6 characters`}><input className="input invite-input" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="ABC123" /></Field>{code.length > 0 && code.length < 6 && <div className="inline-validation">Invitation codes contain six characters.</div>}{code.length === 6 && <div className="inline-success"><Check size={15} /> Code format is valid.</div>}<Button type="submit" disabled={code.length !== 6}>Join household <ArrowRight size={16} /></Button></Form></Card>}
+    {tab === "Join household" && <Card className="setup-form-card"><div className="setup-step">02 <span>COME ON IN</span></div><h2>Join a household</h2><p>Enter the invitation code shared by an Owner or Admin, or scan their QR code.</p><Form onSubmit={join} className="form-stack setup-form"><Field label="Six-character invite code" hint={`${code.length}/6 characters`}><input className="input invite-input" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="ABC123" /></Field>{code.length > 0 && code.length < 6 && <div className="inline-validation">Invitation codes contain six characters.</div>}{code.length === 6 && <div className="inline-success"><Check size={15} /> Code format is valid.</div>}<div className="join-actions"><Button type="submit" disabled={code.length !== 6 || joiningFromQr}>{joiningFromQr ? "Joining…" : "Join household"} <ArrowRight size={16} /></Button><Button type="button" variant="outline" onClick={() => setScannerOpen(true)} disabled={joiningFromQr}><ScanLine size={16} /> Scan QR code</Button></div></Form></Card>}
+    <Modal open={qrOpen} onClose={() => setQrOpen(false)} title="Join by QR code" description={`Share this code for ${currentHousehold?.name || "your household"}. Anyone who scans it can join instantly.`}>
+      <div className="invite-qr-share invite-qr-share-centered">
+        <InviteQrCode code={currentHousehold?.inviteCode || ""} size={212} />
+        <p>Housemates can open Dormies → Household → Join household → Scan QR code.</p>
+      </div>
+      <ModalActions>
+        <Button variant="soft" onClick={() => setQrOpen(false)}><Check size={15} /> Done</Button>
+      </ModalActions>
+    </Modal>
+    <InviteQrScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onDetected={onQrDetected} />
     <Modal open={deleteOpen} onClose={() => { if (!deletingHousehold) { setDeleteOpen(false); setDeleteConfirmation(""); } }} title="Permanently delete household?" description="This action cannot be undone."><div className="form-stack"><div className="household-delete-warning"><TriangleAlert size={18} /><p>This deletes <b>{currentHousehold?.name}</b>, all household members, shared records, and uploaded photos. Every former member can then create or join another household.</p></div><Field label="Type the household name to confirm">{textInput({ autoComplete: "off", value: deleteConfirmation, onChange: (event) => setDeleteConfirmation(event.target.value) })}</Field><ModalActions><Button variant="outline" type="button" disabled={deletingHousehold} onClick={() => { setDeleteOpen(false); setDeleteConfirmation(""); }}>Cancel</Button><Button variant="danger" type="button" disabled={deletingHousehold || deleteConfirmation.trim() !== currentHousehold?.name} onClick={() => void confirmDelete()}>{deletingHousehold ? "Deleting…" : "Delete household"}</Button></ModalActions></div></Modal>
   </div>;
 }
@@ -503,42 +548,101 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
 }
 
 export function WelcomePage() {
-  const navigate = useNavigate();
-  return <main className="welcome-screen">
-    <div className="welcome-leaves" aria-hidden="true"><span /><span /><span /><span /><span /><span /></div>
-    <div className="welcome-layout">
-      <section className="welcome-card" aria-labelledby="welcome-title">
-        <Link className="welcome-brand" to="/welcome" aria-label="Dormies home"><BrandLogo /></Link>
-        <div className="welcome-copy">
-          <div className="eyebrow">WELCOME TO DORMIES</div>
-          <h1 id="welcome-title">A little more<br /><em>at home.</em></h1>
-          <p>Make shared living simpler, from household bills to everyday updates.</p>
-        </div>
-        <div className="welcome-actions">
-          <Button onClick={() => navigate("/signup")} className="welcome-cta">Get started <ArrowRight size={17} /></Button>
-          <Button variant="outline" onClick={() => navigate("/login")} className="welcome-login">Sign in</Button>
-        </div>
-        <nav className="welcome-legal-links" aria-label="Legal documents"><Link to="/terms-of-use">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></nav>
-      </section>
-      <section className="welcome-showcase" aria-label="Download the Dormies Android app">
-        <a className="apk-download-link" href="https://drive.google.com/drive/folders/1hQtsn83iqe115iVN3D9j8pjrgZKaeGuc?usp=sharing" target="_blank" rel="noopener noreferrer">DOWNLOAD THE APK NOW!</a>
-        <div className="apk-phone" aria-hidden="true">
-          <div className="apk-phone-screen">
-            <div className="apk-phone-notch"><span /><i /></div>
-            <div className="apk-preview">
-              <BrandLogo />
-              <div className="eyebrow">WELCOME TO DORMIES</div>
-              <h2>A little more<br /><em>at home.</em></h2>
-              <p>Make shared living simpler, from household bills to everyday updates.</p>
-              <span className="apk-preview-button">Get started <ArrowRight size={12} /></span>
-              <span className="apk-preview-button apk-preview-button-outline">Sign in</span>
-              <small>Terms of Use　 Privacy Policy</small>
-            </div>
+  const isIos = Capacitor.getPlatform() === "ios" || isIosDevice();
+  return <div className="landing-page">
+    <a className="landing-skip-link" href="#landing-main">Skip to content</a>
+    <header className="landing-header">
+      <Link className="landing-brand" to="/welcome" aria-label="Dormies home"><BrandLogo /></Link>
+      <nav className="landing-nav" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        {!isIos && <a href="#how-to-download">How it works</a>}
+      </nav>
+      <div className="landing-header-actions">
+        <Link className="landing-login" to="/login">Log in</Link>
+        <Link className="landing-signup" to="/signup">Sign up</Link>
+        {!isIos && <a className="landing-download" href={apkDownloadPath} download="Dormies_V1.apk"><ArrowDownToLine size={17} /> Download</a>}
+      </div>
+    </header>
+
+    <main id="landing-main">
+      <section className="landing-hero" aria-labelledby="landing-title">
+        <div className="landing-hero-copy">
+          <div className="landing-eyebrow"><span /> A LITTLE MORE AT HOME</div>
+          <h1 id="landing-title">Shared living,<br /><em>made simpler.</em></h1>
+          <p>Keep household updates, shared bills, deliveries, and everyday details in one place.</p>
+          <div className="landing-hero-actions">
+            {isIos
+              ? <Link className="landing-cta" to="/login">Use Dormies on the web</Link>
+              : <a className="landing-cta" href={apkDownloadPath} download="Dormies_V1.apk"><ArrowDownToLine size={19} /> Download the APK</a>}
+            <Link className="landing-secondary" to="/signup">Create an account <ArrowRight size={17} /></Link>
           </div>
+          <p className="landing-login-prompt">{isIos ? "The iOS app is coming soon. Use Dormies in Safari for now." : <>Already use Dormies? <Link to="/login">Log in</Link></>}</p>
+        </div>
+        <div className="landing-hero-art" aria-label="A preview of Dormies household features">
+          <div className="landing-art-glow" />
+          <article className="landing-feature-preview">
+            <div className="landing-preview-heading">
+              <span className="landing-preview-icon"><DoorOpen size={19} /></span>
+              <span><small>YOUR SHARED HOME</small><strong>Everyone in the loop.</strong></span>
+              <span className="landing-preview-check"><Check size={17} /></span>
+            </div>
+            <div className="landing-preview-row"><span className="landing-preview-row-icon preview-board"><FileText size={17} /></span><span><strong>The Board</strong><small>Household updates</small></span><ArrowRight size={15} /></div>
+            <div className="landing-preview-row"><span className="landing-preview-row-icon preview-bills"><CircleDollarSign size={17} /></span><span><strong>DueBuddy</strong><small>Shared bills</small></span><ArrowRight size={15} /></div>
+            <div className="landing-preview-row"><span className="landing-preview-row-icon preview-packages"><Package size={17} /></span><span><strong>PackagePal</strong><small>Deliveries</small></span><ArrowRight size={15} /></div>
+          </article>
+          <div className="landing-float-card landing-float-left"><span><Users size={19} /></span><div><small>HOUSEHOLD</small><strong>Better together</strong></div></div>
+          <div className="landing-float-card landing-float-right"><span><ShieldCheck size={19} /></span><div><small>HELPIES</small><strong>Look out for each other</strong></div></div>
+          <div className="landing-art-caption">Everyday home life, a little more in sync.</div>
         </div>
       </section>
-    </div>
-  </main>;
+
+      <section className="landing-features" id="features" aria-labelledby="features-title">
+        <div className="landing-section-heading">
+          <div className="landing-eyebrow"><span /> MADE FOR SHARED HOMES</div>
+          <h2 id="features-title">The little things at home,<br /><em>all in one place.</em></h2>
+          <p>Less chasing things down. More room for the good parts of living together.</p>
+        </div>
+        <div className="landing-feature-grid">
+          {landingFeatures.map(({ icon: Icon, title, description }) => <article className="landing-feature-card" key={title}>
+            <span className="landing-feature-icon"><Icon size={21} /></span>
+            <h3>{title}</h3>
+            <p>{description}</p>
+          </article>)}
+        </div>
+      </section>
+
+      <section className="landing-install" id={isIos ? "ios-app" : "how-to-download"} aria-labelledby="install-title">
+        <div className="landing-install-copy">
+          <div className="landing-eyebrow"><span /> {isIos ? "IOS APP" : "GET STARTED"}</div>
+          <h2 id="install-title">{isIos ? <>The iOS app is<br /><em>coming soon.</em></> : <>Bring your household<br /><em>onto the same page.</em></>}</h2>
+          <p>{isIos ? "Until the iOS app is available, you can use Dormies right now in Safari." : "Download Dormies for Android, install it, then sign in or create your account to get started."}</p>
+          {isIos
+            ? <Link className="landing-cta landing-install-cta" to="/login">Open Dormies in Safari</Link>
+            : <a className="landing-cta landing-install-cta" href={apkDownloadPath} download="Dormies_V1.apk"><ArrowDownToLine size={19} /> Download Dormies_V1.apk</a>}
+        </div>
+        <ol className="landing-install-steps">
+          {isIos ? <>
+            <li><span>01</span><div><strong>Open the web app</strong><p>Use Safari to sign in or create your Dormies account.</p></div></li>
+            <li><span>02</span><div><strong>Keep using Dormies</strong><p>Your household updates, shared bills, and deliveries are available on the web.</p></div></li>
+            <li><span>03</span><div><strong>Get the iOS app later</strong><p>We’ll add an App Store download here once the iOS app is published.</p></div></li>
+          </> : <>
+            <li><span>01</span><div><strong>Download the APK</strong><p>Tap the download button to save Dormies_V1.apk to your device.</p></div></li>
+            <li><span>02</span><div><strong>Allow installation</strong><p>Open the downloaded file and follow Android's prompts to install.</p></div></li>
+            <li><span>03</span><div><strong>Sign in or sign up</strong><p>Open Dormies and log in, or create an account to begin.</p></div></li>
+          </>}
+        </ol>
+      </section>
+    </main>
+
+    <footer className="landing-footer">
+      <div className="landing-footer-main">
+        <Link className="landing-brand" to="/welcome" aria-label="Dormies home"><BrandLogo /></Link>
+        <p>Make shared living a little simpler.</p>
+        <nav aria-label="Legal documents"><Link to="/terms-of-use">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></nav>
+      </div>
+      <div className="landing-footer-bottom"><span>© {new Date().getFullYear()} Dormies</span><a href="#landing-main">Back to top ↑</a></div>
+    </footer>
+  </div>;
 }
 
 export function LoginPage() {

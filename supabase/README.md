@@ -77,6 +77,29 @@ $pushSecret
 
 Paste that value directly into the two Supabase secret stores above; do not share it. The Android push flow is not fully active until the migration is applied, the secret is configured in both Supabase Edge Function Secrets and Vault, the function is deployed, and users install the rebuilt app.
 
+## DueBuddy bill reminders (3 days before due)
+
+Every household member is notified once a bill enters its 3-day window. The reminders are server-side, so they work even when nobody has the app open:
+
+1. Apply `202612190001_due_bill_reminders.sql` (in the SQL Editor or with `supabase db push`). It creates a deduplication table, the `notify_upcoming_bills()` function, and a `pg_cron` job named `dormies-due-bill-reminders` that runs daily at 07:00 Asia/Manila.
+2. Redeploy the push sender so bill notification rows use the bill title/details and open DueBuddy when tapped:
+
+   ```powershell
+   supabase functions deploy send-household-push
+   ```
+
+The function finds every `Upcoming` bill due within the next three days, claims each bill/due-date pair in `bill_due_reminders`, and inserts one `notifications` row per `household_members` entry. Each row triggers the existing `send-household-push` pipeline, so a user receives an in-app notification and a push on every registered device. Claims are idempotent, so repeated or missed cron runs never create duplicate reminders; changing a bill's due date schedules a fresh reminder.
+
+The app also schedules a local notification on the device when it is opened with a bill already inside the 3-day window. This covers devices where push notifications were not configured; it is a fallback, not a replacement for the cron job.
+
+Verify a run manually with:
+
+```sql
+select public.notify_upcoming_bills();
+select jobname, schedule from cron.job where jobname = 'dormies-due-bill-reminders';
+select title, message, created_at from public.notifications where kind = 'bill' order by created_at desc limit 20;
+```
+
 ## 2. Appoint moderators
 
 Add only trusted Dormies moderator account UUIDs to `public.platform_moderators`, using the Supabase SQL editor or another trusted administrative connection:

@@ -170,6 +170,17 @@ export function formatDate(value: string | null | undefined) {
   }).format(date);
 }
 
+// Whole days from today until a due date. Returns null for missing/invalid dates.
+export function daysUntilDue(value: string | null | undefined) {
+  if (!value) return null;
+  const due = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  if (Number.isNaN(due.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  due.setHours(0, 0, 0, 0);
+  return Math.round((due.getTime() - today.getTime()) / 86_400_000);
+}
+
 export const formatPeso = (amount: number) =>
   new Intl.NumberFormat("en-PH", {
     style: "currency",

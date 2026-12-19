@@ -3,10 +3,12 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { PushNotifications } from "@capacitor/push-notifications";
 import type { User } from "@supabase/supabase-js";
-import { firstNameOnly, initialsFor, type Alert, type Announcement, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type PackageItem, type Payment } from "./data";
+import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type PackageItem, type Payment } from "./data";
 import { isSupabaseConfigured, supabase } from "./supabase";
 
 type ToastInfo = { message: string; type: "success" | "error" | "info" } | null;
+const webRedirectBase = () => import.meta.env.VITE_WEB_URL?.replace(/\/+$/, "")
+  || (Capacitor.isNativePlatform() ? "https://dormies.tech" : window.location.origin);
 type TableName = "announcements" | "packages" | "bills" | "lost_found_items" | "emergency_alerts";
 type RecordItem = { id: string };
 type DatabaseRow = Record<string, unknown> & { id: string; household_id: string };
@@ -96,6 +98,12 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null);
 const emptyUser: Member = { id: "", name: "", email: "", role: "Member", initials: "", color: "" };
+
+function billReminderId(key: string) {
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) hash = (hash * 31 + key.charCodeAt(index)) | 0;
+  return Math.abs(hash % 2_000_000_000) + 1;
+}
 
 function getClient() {
   if (!supabase) throw new Error("Supabase is not configured. Add the project URL and publishable key to .env.local.");
@@ -289,6 +297,71 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (const handle of listenerHandles) void handle.remove();
     };
   }, [authenticated, currentUser.id, notify]);
+
+  // Local safety net for DueBuddy reminders: even if the Supabase push job is
+  // not configured, an open app still reminds the signed-in housemate once a
+  // bill enters its 3-day window. Server-side records handle all other users.
+  useEffect(() => {
+    if (!authenticated || !currentUser.id || !currentHousehold?.id) return;
+    const storageKey = `dormies-bill-reminders-${currentUser.id}`;
+    let scheduled: Record<string, number> = {};
+    try {
+      scheduled = JSON.parse(window.localStorage.getItem(storageKey) || "{}") as Record<string, number>;
+    } catch {
+      scheduled = {};
+    }
+
+    const desired = new Map<string, { at: Date; days: number; title: string; body: string }>();
+    for (const bill of bills) {
+      const days = daysUntilDue(bill.due);
+      if (bill.status !== "Upcoming" || days === null || days < 0 || days > 3) continue;
+      const dueDate = new Date(`${bill.due}T00:00:00`);
+      const reminderAt = new Date(dueDate);
+      reminderAt.setDate(reminderAt.getDate() - 3);
+      reminderAt.setHours(8, 0, 0, 0);
+      const at = reminderAt.getTime() > Date.now() ? reminderAt : new Date(Date.now() + 10_000);
+      desired.set(`${bill.id}:${bill.due}`, {
+        at,
+        days,
+        title: days === 0 ? "Bill due today" : days === 1 ? "Bill due tomorrow" : `Bill due in ${days} days`,
+        body: `${bill.title} · ${formatPeso(bill.amount)}. Open DueBuddy to review it.`,
+      });
+    }
+
+    const staleKeys = Object.keys(scheduled).filter((key) => !desired.has(key));
+    if (staleKeys.length) {
+      void LocalNotifications.cancel({ notifications: staleKeys.map((key) => ({ id: scheduled[key] })) }).catch(() => undefined);
+      for (const key of staleKeys) delete scheduled[key];
+    }
+
+    const pending = [...desired.entries()].filter(([key]) => !scheduled[key]);
+    if (!pending.length) return;
+
+    void (async () => {
+      try {
+        const permission = await LocalNotifications.checkPermissions();
+        if (permission.display !== "granted") return;
+        await LocalNotifications.schedule({
+          notifications: pending.map(([key, reminder]) => {
+            const id = billReminderId(key);
+            scheduled[key] = id;
+            return {
+              id,
+              title: reminder.title,
+              body: reminder.body,
+              schedule: { at: reminder.at },
+              channelId: "household_updates",
+              sound: "default",
+              extra: { route: "/app/bills" },
+            };
+          }),
+        });
+        window.localStorage.setItem(storageKey, JSON.stringify(scheduled));
+      } catch {
+        // Local notifications are a fallback; server push is the primary path.
+      }
+    })();
+  }, [authenticated, bills, currentHousehold?.id, currentUser.id]);
 
   const setCollection = useCallback(<T extends RecordItem>(
     kind: TableName,
@@ -953,7 +1026,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const { data, error } = await getClient().auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName, first_name: firstName, middle_name: middleName, last_name: lastName } },
+      options: {
+        data: { full_name: fullName, first_name: firstName, middle_name: middleName, last_name: lastName },
+        emailRedirectTo: webRedirectBase(),
+      },
     });
     if (error) throw error;
     if (data.session?.user) {
@@ -964,8 +1040,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [hydrateUser]);
 
   const resetPassword = useCallback(async (email: string) => {
-    const appUrl = import.meta.env.VITE_WEB_URL?.replace(/\/+$/, "") || window.location.origin;
-    const redirectTo = `${appUrl}/reset-password`;
+    const redirectTo = `${webRedirectBase()}/reset-password`;
     const { error } = await getClient().auth.resetPasswordForEmail(email, { redirectTo });
     if (error) throw error;
   }, []);
