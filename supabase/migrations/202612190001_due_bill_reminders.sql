@@ -86,23 +86,32 @@ $$;
 
 revoke all on function public.notify_upcoming_bills() from public, anon, authenticated;
 
--- pg_cron is enabled from the Supabase Dashboard (Database -> Extensions).
--- Do NOT create it here: Supabase's after-create grant script can fail with
--- "2BP01 dependent privileges exist" when the extension is partially set up.
--- If it is not enabled yet, the reminder function still works when invoked
--- manually; schedule the job after enabling pg_cron in the Dashboard.
+-- Ensure pg_cron is available, then schedule the daily reminder job.
+-- Supabase's pg_cron after-create grant script can fail with
+-- "2BP01 dependent privileges exist" if it is enabled from SQL while the
+-- extension is partially set up. We tolerate that here: if pg_cron is already
+-- installed (the usual case) its state is simply reused; if it truly is not
+-- available, the function still works when invoked manually.
 do $$
 begin
   if not exists (select 1 from pg_extension where extname = 'pg_cron') then
-    raise notice 'pg_cron is not enabled. Enable it in Dashboard -> Database -> Extensions, then re-run this block to schedule the job.';
-    return;
+    begin
+      create extension if not exists pg_cron with schema extensions;
+    exception when others then
+      raise notice 'Could not create pg_cron here (%); enable it in Dashboard -> Database -> Extensions, then re-run this block to schedule the job.', sqlerrm;
+    end;
   end if;
 
-  if not exists (select 1 from cron.job where jobname = 'dormies-due-bill-reminders') then
-    perform cron.schedule(
-      'dormies-due-bill-reminders',
-      '0 23 * * *', -- 07:00 Asia/Manila, daily
-      'select public.notify_upcoming_bills();'
-    );
+  if exists (select 1 from pg_extension where extname = 'pg_cron')
+     and exists (select 1 from cron.job) then
+    if not exists (select 1 from cron.job where jobname = 'dormies-due-bill-reminders') then
+      perform cron.schedule(
+        'dormies-due-bill-reminders',
+        '0 23 * * *', -- 07:00 Asia/Manila, daily
+        'select public.notify_upcoming_bills();'
+      );
+    end if;
+  else
+    raise notice 'pg_cron is unavailable; daily reminder job not scheduled.';
   end if;
 end $$;

@@ -81,8 +81,8 @@ Paste that value directly into the two Supabase secret stores above; do not shar
 
 Every household member is notified once a bill enters its 3-day window. The reminders are server-side, so they work even when nobody has the app open:
 
-1. Make sure `pg_cron` is enabled in the Supabase Dashboard (Database → Extensions). If enabling it fails with `2BP01: dependent privileges exist`, toggle `pg_cron` off and on once in the Extensions screen to reset Supabase's internal grants, then try again.
-2. Apply `202612190001_due_bill_reminders.sql` (in the SQL Editor or with `supabase db push`). It creates a deduplication table, the `notify_upcoming_bills()` function, and — when `pg_cron` is enabled — a `pg_cron` job named `dormies-due-bill-reminders` that runs daily at 07:00 Asia/Manila. The migration deliberately does **not** try to create the extension itself.
+1. Apply `202612190001_due_bill_reminders.sql` (in the SQL Editor or with `supabase db push`). It creates a deduplication table, the `notify_upcoming_bills()` function, and a `pg_cron` job named `dormies-due-bill-reminders` that runs daily at 07:00 Asia/Manila. The migration tries to enable `pg_cron` if needed and tolerates Supabase's `2BP01: dependent privileges exist` grant-script error; if the extension still ends up unavailable, it logs a notice instead of failing and the reminder function can be run manually.
+2. If the job was not scheduled (check with the verification SQL below), enable `pg_cron` in the Supabase Dashboard (Database → Extensions). If that fails with `2BP01: dependent privileges exist`, toggle `pg_cron` off and on once in the Extensions screen to reset Supabase's internal grants, then re-run the migration's final scheduling block.
 3. Redeploy the push sender so bill notification rows use the bill title/details and open DueBuddy when tapped:
 
    ```powershell
