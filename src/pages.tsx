@@ -547,7 +547,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
   return <div className="auth-page auth-page-simple"><div className="auth-main"><Link className="brand auth-brand" to="/welcome"><BrandLogo /></Link>{children}<footer className="auth-footer"><nav className="auth-legal-links" aria-label="Legal documents"><Link to="/terms-of-use">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></nav><span>© {new Date().getFullYear()} Dormies</span></footer></div></div>;
 }
 
-export function WelcomePage() {
+function LandingPage() {
   const isIos = Capacitor.getPlatform() === "ios" || isIosDevice();
   return <div className="landing-page">
     <a className="landing-skip-link" href="#landing-main">Skip to content</a>
@@ -643,6 +643,31 @@ export function WelcomePage() {
       <div className="landing-footer-bottom"><span>© {new Date().getFullYear()} Dormies</span><a href="#landing-main">Back to top ↑</a></div>
     </footer>
   </div>;
+}
+
+// The mobile app keeps its own welcome screen. The download-focused landing
+// page is only for the website.
+function NativeWelcomePage() {
+  const navigate = useNavigate();
+  return <main className="welcome-screen">
+    <section className="welcome-card" aria-labelledby="welcome-title">
+      <Link className="welcome-brand" to="/welcome" aria-label="Dormies home"><BrandLogo /></Link>
+      <div className="welcome-copy">
+        <div className="eyebrow">WELCOME TO DORMIES</div>
+        <h1 id="welcome-title">A little more<br /><em>at home.</em></h1>
+        <p>Make shared living simpler, from household bills to everyday updates.</p>
+      </div>
+      <div className="welcome-actions">
+        <Button onClick={() => navigate("/signup")} className="welcome-cta">Get started <ArrowRight size={17} /></Button>
+        <Button variant="outline" onClick={() => navigate("/login")} className="welcome-login">Sign in</Button>
+      </div>
+      <nav className="welcome-legal-links" aria-label="Legal documents"><Link to="/terms-of-use">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></nav>
+    </section>
+  </main>;
+}
+
+export function WelcomePage() {
+  return Capacitor.isNativePlatform() ? <NativeWelcomePage /> : <LandingPage />;
 }
 
 export function LoginPage() {
