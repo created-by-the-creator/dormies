@@ -103,7 +103,7 @@ begin
   end if;
 
   if exists (select 1 from pg_extension where extname = 'pg_cron')
-     and exists (select 1 from cron.job) then
+     and to_regclass('cron.job') is not null then
     if not exists (select 1 from cron.job where jobname = 'dormies-due-bill-reminders') then
       perform cron.schedule(
         'dormies-due-bill-reminders',
