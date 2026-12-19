@@ -81,8 +81,9 @@ Paste that value directly into the two Supabase secret stores above; do not shar
 
 Every household member is notified once a bill enters its 3-day window. The reminders are server-side, so they work even when nobody has the app open:
 
-1. Apply `202612190001_due_bill_reminders.sql` (in the SQL Editor or with `supabase db push`). It creates a deduplication table, the `notify_upcoming_bills()` function, and a `pg_cron` job named `dormies-due-bill-reminders` that runs daily at 07:00 Asia/Manila.
-2. Redeploy the push sender so bill notification rows use the bill title/details and open DueBuddy when tapped:
+1. Make sure `pg_cron` is enabled in the Supabase Dashboard (Database → Extensions). If enabling it fails with `2BP01: dependent privileges exist`, toggle `pg_cron` off and on once in the Extensions screen to reset Supabase's internal grants, then try again.
+2. Apply `202612190001_due_bill_reminders.sql` (in the SQL Editor or with `supabase db push`). It creates a deduplication table, the `notify_upcoming_bills()` function, and — when `pg_cron` is enabled — a `pg_cron` job named `dormies-due-bill-reminders` that runs daily at 07:00 Asia/Manila. The migration deliberately does **not** try to create the extension itself.
+3. Redeploy the push sender so bill notification rows use the bill title/details and open DueBuddy when tapped:
 
    ```powershell
    supabase functions deploy send-household-push

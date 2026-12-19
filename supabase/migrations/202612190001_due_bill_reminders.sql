@@ -86,10 +86,18 @@ $$;
 
 revoke all on function public.notify_upcoming_bills() from public, anon, authenticated;
 
-create extension if not exists pg_cron with schema extensions;
-
+-- pg_cron is enabled from the Supabase Dashboard (Database -> Extensions).
+-- Do NOT create it here: Supabase's after-create grant script can fail with
+-- "2BP01 dependent privileges exist" when the extension is partially set up.
+-- If it is not enabled yet, the reminder function still works when invoked
+-- manually; schedule the job after enabling pg_cron in the Dashboard.
 do $$
 begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    raise notice 'pg_cron is not enabled. Enable it in Dashboard -> Database -> Extensions, then re-run this block to schedule the job.';
+    return;
+  end if;
+
   if not exists (select 1 from cron.job where jobname = 'dormies-due-bill-reminders') then
     perform cron.schedule(
       'dormies-due-bill-reminders',
