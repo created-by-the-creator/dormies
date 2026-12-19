@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 // serves the real app we compile. Vercel has no Android build output, so fall
 // back to the committed copy kept in downloads/.
 const builtApk = resolve("android", "app", "build", "outputs", "apk", "debug", "dormies.apk");
+const alternateBuiltApk = resolve("android", "app", "build", "outputs", "apk", "debug", "app-debug.apk");
 const committedApk = resolve("downloads", "Dormies_V1.apk");
 const webDownload = resolve("dist", "Dormies_V1.apk");
 
@@ -17,7 +18,7 @@ async function exists(path) {
   }
 }
 
-const apkSource = (await exists(builtApk)) ? builtApk : committedApk;
+const apkSource = (await exists(builtApk)) ? builtApk : (await exists(alternateBuiltApk)) ? alternateBuiltApk : committedApk;
 if (await exists(apkSource)) {
   await copyFile(apkSource, webDownload);
   console.log(`Copied ${apkSource} to ${webDownload}`);
