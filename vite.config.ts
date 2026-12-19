@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-const apkFileName = "Dormies_V1.apk";
+const apkFileName = "Dormies.apk";
 
 // Production serves the APK copied into dist/ by scripts/copy-apk-to-dist.mjs.
 // This makes the same download work while running `npm run dev` locally.

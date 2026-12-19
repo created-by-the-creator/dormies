@@ -20,7 +20,7 @@ const landingFeatures = [
   { icon: ShieldCheck, title: "Helpies", description: "Send a household safety alert when someone needs help." },
   { icon: Users, title: "Household tools", description: "Set up your household, manage invitations, and share house rules." },
 ];
-const apkDownloadPath = "/Dormies_V1.apk";
+const apkDownloadPath = "/Dormies.apk";
 
 export function NotificationsPage() {
   const { notifications, markAllNotificationsRead, notify } = useApp();
@@ -560,7 +560,7 @@ export function WelcomePage() {
       <div className="landing-header-actions">
         <Link className="landing-login" to="/login">Log in</Link>
         <Link className="landing-signup" to="/signup">Sign up</Link>
-        {!isIos && <a className="landing-download" href={apkDownloadPath} download="Dormies_V1.apk"><ArrowDownToLine size={17} /> Download</a>}
+        {!isIos && <a className="landing-download" href={apkDownloadPath} download="Dormies.apk"><ArrowDownToLine size={17} /> Download</a>}
       </div>
     </header>
 
@@ -573,7 +573,7 @@ export function WelcomePage() {
           <div className="landing-hero-actions">
             {isIos
               ? <Link className="landing-cta" to="/login">Use Dormies on the web</Link>
-              : <a className="landing-cta" href={apkDownloadPath} download="Dormies_V1.apk"><ArrowDownToLine size={19} /> Download the APK</a>}
+              : <a className="landing-cta" href={apkDownloadPath} download="Dormies.apk"><ArrowDownToLine size={19} /> Download the APK</a>}
             <Link className="landing-secondary" to="/signup">Create an account <ArrowRight size={17} /></Link>
           </div>
           <p className="landing-login-prompt">{isIos ? "The iOS app is coming soon. Use Dormies in Safari for now." : <>Already use Dormies? <Link to="/login">Log in</Link></>}</p>
@@ -618,7 +618,7 @@ export function WelcomePage() {
           <p>{isIos ? "Until the iOS app is available, you can use Dormies right now in Safari." : "Download Dormies for Android, install it, then sign in or create your account to get started."}</p>
           {isIos
             ? <Link className="landing-cta landing-install-cta" to="/login">Open Dormies in Safari</Link>
-            : <a className="landing-cta landing-install-cta" href={apkDownloadPath} download="Dormies_V1.apk"><ArrowDownToLine size={19} /> Download Dormies_V1.apk</a>}
+            : <a className="landing-cta landing-install-cta" href={apkDownloadPath} download="Dormies.apk"><ArrowDownToLine size={19} /> Download Dormies.apk</a>}
         </div>
         <ol className="landing-install-steps">
           {isIos ? <>
@@ -626,7 +626,7 @@ export function WelcomePage() {
             <li><span>02</span><div><strong>Keep using Dormies</strong><p>Your household updates, shared bills, and deliveries are available on the web.</p></div></li>
             <li><span>03</span><div><strong>Get the iOS app later</strong><p>We’ll add an App Store download here once the iOS app is published.</p></div></li>
           </> : <>
-            <li><span>01</span><div><strong>Download the APK</strong><p>Tap the download button to save Dormies_V1.apk to your device.</p></div></li>
+            <li><span>01</span><div><strong>Download the APK</strong><p>Tap the download button to save Dormies.apk to your device.</p></div></li>
             <li><span>02</span><div><strong>Allow installation</strong><p>Open the downloaded file and follow Android's prompts to install.</p></div></li>
             <li><span>03</span><div><strong>Sign in or sign up</strong><p>Open Dormies and log in, or create an account to begin.</p></div></li>
           </>}

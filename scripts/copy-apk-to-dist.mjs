@@ -6,8 +6,8 @@ import { resolve } from "node:path";
 // back to the committed copy kept in downloads/.
 const builtApk = resolve("android", "app", "build", "outputs", "apk", "debug", "dormies.apk");
 const alternateBuiltApk = resolve("android", "app", "build", "outputs", "apk", "debug", "app-debug.apk");
-const committedApk = resolve("downloads", "Dormies_V1.apk");
-const webDownload = resolve("dist", "Dormies_V1.apk");
+const committedApk = resolve("downloads", "Dormies.apk");
+const webDownload = resolve("dist", "Dormies.apk");
 
 async function exists(path) {
   try {

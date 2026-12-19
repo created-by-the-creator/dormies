@@ -4,7 +4,7 @@
   "framework": "vite",
   "headers": [
     {
-      "source": "/Dormies_V1.apk",
+      "source": "/Dormies.apk",
       "headers": [
         {
           "key": "Content-Type",
@@ -12,7 +12,7 @@
         },
         {
           "key": "Content-Disposition",
-          "value": "attachment; filename=Dormies_V1.apk"
+          "value": "attachment; filename=Dormies.apk"
         }
       ]
     }
