@@ -134,6 +134,16 @@ export type NotificationPreferences = {
   emergencySound: boolean;
 };
 
+export type CommentTarget = "announcement" | "lost_found";
+
+export type HouseholdComment = {
+  id: string;
+  body: string;
+  author: string;
+  authorId: string;
+  createdAt: string;
+};
+
 export type ContentReportReason =
   | "inappropriate_content"
   | "harassment_or_threats"

@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Capacitor } from "@capacitor/core";
-import { ArrowDownToLine, ArrowDownUp, ArrowRight, Bell, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, HandHelping, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Play, Plus, QrCode, ScanLine, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
+import { ArrowDownToLine, ArrowDownUp, ArrowRight, Bell, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, HandHelping, Heart, ImagePlus, MapPin, MessageCircle, Package, Pencil, Pin, Play, Plus, QrCode, ScanLine, Send, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
 import { useApp } from "./context";
 import { Avatar, Badge, BrandLogo, Button, Card, EmptyState, Field, FilterPills, Form, inputClass, Modal, ModalActions, PageTitle, SearchBox } from "./components";
 import { InviteQrCode, InviteQrScanner } from "./qr";
-import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type NotificationPreferences, type PackageItem } from "./data";
+import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type AnnouncementMedia, type Bill, type CommentTarget, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type NotificationPreferences, type PackageItem } from "./data";
+import { supabase } from "./supabase";
 const textInput = (props: React.InputHTMLAttributes<HTMLInputElement>) => <input className={inputClass} {...props} />;
 const isIosDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -52,6 +53,60 @@ export function NotificationsPage() {
       </button>
     </div>)}</Card> : <EmptyState title="No notifications yet" description="Updates from your household will show up here." />}
   </div>;
+}
+
+function CommentSection({ target, targetId }: { target: CommentTarget; targetId: string }) {
+  const { loadComments, addComment, notify } = useApp();
+  const [open, setOpen] = useState(false);
+  const [comments, setComments] = useState<Awaited<ReturnType<typeof loadComments>>>([]);
+  const [body, setBody] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const targetColumn = target === "announcement" ? "announcement_id" : "lost_found_item_id";
+  const table = target === "announcement" ? "announcement_comments" : "lost_found_comments";
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setComments(await loadComments(target, targetId));
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not load comments.", "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [loadComments, notify, target, targetId]);
+  useEffect(() => {
+    if (!open) return;
+    void refresh();
+    const client = supabase;
+    if (!client) return;
+    const channel = client.channel(`comments:${target}:${targetId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table, filter: `${targetColumn}=eq.${targetId}` }, () => void refresh())
+      .subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [open, refresh, table, target, targetColumn, targetId]);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!body.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await addComment(target, targetId, body);
+      setBody("");
+      await refresh();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not add your comment.", "error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return <section className="comment-section" aria-label="Comments">
+    <button type="button" className="comment-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <MessageCircle size={15} /> {open ? "Hide comments" : "Comments"} {comments.length > 0 && <span className="comment-count">{comments.length}</span>}
+    </button>
+    {open && <div className="comment-thread">
+      {loading && comments.length === 0 ? <p className="comment-empty" role="status">Loading comments…</p> : comments.length ? <div className="comment-list">{comments.map((comment) => <article className="comment-row" key={comment.id}><div className="comment-avatar" aria-hidden="true">{comment.author.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div><div className="comment-copy"><div className="comment-meta"><b>{comment.author}</b><time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time></div><p>{comment.body}</p></div></article>)}</div> : <p className="comment-empty">No comments yet. Add the first one.</p>}
+      <form className="comment-form" onSubmit={(event) => void submit(event)}><label className="sr-only" htmlFor={`comment-${target}-${targetId}`}>Write a comment</label><textarea id={`comment-${target}-${targetId}`} className="textarea" rows={2} maxLength={1000} placeholder="Add a helpful comment…" value={body} onChange={(event) => setBody(event.target.value)} /><div className="comment-form-footer"><small>{body.length}/1000</small><Button size="sm" type="submit" disabled={submitting || !body.trim()}><Send size={13} /> {submitting ? "Posting…" : "Comment"}</Button></div></form>
+    </div>}
+  </section>;
 }
 
 export function DashboardPage() {
@@ -360,7 +415,14 @@ export function ModerationPage() {
 
 function AnnouncementCard({ post, canReport, canEdit, onOpenMedia, onReport, onPin, onEdit, onDelete }: { post: Announcement; canReport: boolean; canEdit: boolean; onOpenMedia: (media: AnnouncementMedia) => void; onReport: () => void; onPin: () => void; onEdit: () => void; onDelete: () => void }) {
   const [menu, setMenu] = useState(false);
-  return <Card className="announcement-card"><div className="announcement-card-top"><Badge>{post.category}</Badge><div className="menu-wrap"><button className="icon-btn" aria-label={`Options for ${post.title}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={18} /></button>{menu && <div className="action-menu">{canReport && <button onClick={() => { onReport(); setMenu(false); }}><Flag size={14} />Report this post</button>}<button onClick={() => { onPin(); setMenu(false); }}><Pin size={14} />{post.pinned ? "Unpin post" : "Pin for everyone"}</button>{canEdit && <><button onClick={() => { onEdit(); setMenu(false); }}><Pencil size={14} />Edit post</button><button className="danger-menu" onClick={() => { onDelete(); setMenu(false); }}><Trash2 size={14} />Delete post</button></>}</div>}</div></div><h3>{post.title}</h3>{post.content && <p className="announcement-copy">{post.content}</p>}{Boolean(post.media?.length) && <div className="announcement-media-grid">{post.media?.filter((media) => media.url).map((media) => <button type="button" className="announcement-media-thumb" key={media.path} aria-label={`View ${media.type}: ${media.name}`} onClick={() => onOpenMedia(media)}>{media.type === "video" ? <><video src={media.url} preload="metadata" muted playsInline /><span className="announcement-video-badge"><Play size={15} /> Video</span></> : <img src={media.url} alt={media.name || post.title} />}</button>)}</div>}<div className="announcement-card-footer"><div className="author-line"><Avatar initials={post.initials} size="sm" /><div><b>{post.author}</b><small>{formatDate(post.date)}</small></div></div>{post.pinned && <span className="pinned-label"><Pin size={12} /> Pinned</span>}</div></Card>;
+  return <Card className="announcement-card">
+    <div className="announcement-card-top"><Badge>{post.category}</Badge><div className="menu-wrap"><button className="icon-btn" aria-label={`Options for ${post.title}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={18} /></button>{menu && <div className="action-menu">{canReport && <button onClick={() => { onReport(); setMenu(false); }}><Flag size={14} />Report this post</button>}<button onClick={() => { onPin(); setMenu(false); }}><Pin size={14} />{post.pinned ? "Unpin post" : "Pin for everyone"}</button>{canEdit && <><button onClick={() => { onEdit(); setMenu(false); }}><Pencil size={14} />Edit post</button><button className="danger-menu" onClick={() => { onDelete(); setMenu(false); }}><Trash2 size={14} />Delete post</button></>}</div>}</div></div>
+    <h3>{post.title}</h3>
+    {post.content && <p className="announcement-copy">{post.content}</p>}
+    {Boolean(post.media?.length) && <div className="announcement-media-grid">{post.media?.filter((media) => media.url).map((media) => <button type="button" className="announcement-media-thumb" key={media.path} aria-label={`View ${media.type}: ${media.name}`} onClick={() => onOpenMedia(media)}>{media.type === "video" ? <><video src={media.url} preload="metadata" muted playsInline /><span className="announcement-video-badge"><Play size={15} /> Video</span></> : <img src={media.url} alt={media.name || post.title} />}</button>)}</div>}
+    <div className="announcement-card-footer"><div className="author-line"><Avatar initials={post.initials} size="sm" /><div><b>{post.author}</b><small>{formatDate(post.date)}</small></div></div>{post.pinned && <span className="pinned-label"><Pin size={12} /> Pinned</span>}</div>
+    <CommentSection target="announcement" targetId={post.id} />
+  </Card>;
 }
 
 export function PackagesPage() {
@@ -464,7 +526,12 @@ export function LostFoundPage() {
   return <div className="page-stack">
     <PageTitle eyebrow="THINGS FIND THEIR WAY HOME" title="Lost & Found" description="A little help from your housemates can make someone's day." action={<Button onClick={() => setOpen(true)}><Plus size={17} /> Report an item</Button>} />
     <Card className="list-toolbar"><SearchBox value={search} onChange={setSearch} placeholder="Search items, places, people" /><FilterPills options={filters} value={filter} onChange={setFilter} /></Card>
-    {filtered.length ? <div className="found-grid">{filtered.map((item) => <Card className="found-card" key={item.id}>{item.image && <div className="found-image-wrap"><img src={item.image} alt={item.title} /><Badge className="found-status">{item.type}</Badge><button className="found-like" aria-label="Save item" onClick={() => notify("Item saved for later", "info")}><Heart size={16} /></button></div>}<div className="found-card-body"><div className="found-card-heading"><div className="found-category">{item.category}</div>{!item.image && <div className="found-card-actions"><Badge>{item.type}</Badge><button className="found-like" aria-label="Save item" onClick={() => notify("Item saved for later", "info")}><Heart size={16} /></button></div>}</div><h3>{item.title}</h3><p>{item.description}</p><div className="found-location"><MapPin size={14} />{item.location}</div><div className="found-footer"><div className="author-line"><Avatar initials={item.reporter.split(" ").map((n) => n[0]).join("")} size="sm" /><div><b>{item.reporter}</b><small>{formatDate(item.date)}</small></div></div>{item.type !== "Resolved" && item.type !== "Claimed" && <button className="text-link" onClick={() => { setFoundItems((old) => old.map((x) => x.id === item.id ? { ...x, type: item.type === "Lost" ? "Found" : "Claimed" } : x)); notify(item.type === "Lost" ? "Item marked as found" : "Item marked as claimed"); }}>{item.type === "Lost" ? "I found it" : "Claim item"} <ArrowRight size={13} /></button>}</div></div></Card>)}</div> : <EmptyState title="No items found" description="Try another search or report the first item." action={<Button size="sm" onClick={() => setOpen(true)}>Report an item</Button>} />}
+    {filtered.length ? <div className="found-grid">{filtered.map((item) => <Card className="found-card" key={item.id}>
+      {item.image && <div className="found-image-wrap"><img src={item.image} alt={item.title} /><Badge className="found-status">{item.type}</Badge><button className="found-like" aria-label="Save item" onClick={() => notify("Item saved for later", "info")}><Heart size={16} /></button></div>}
+      <div className="found-card-body"><div className="found-card-heading"><div className="found-category">{item.category}</div>{!item.image && <div className="found-card-actions"><Badge>{item.type}</Badge><button className="found-like" aria-label="Save item" onClick={() => notify("Item saved for later", "info")}><Heart size={16} /></button></div>}</div><h3>{item.title}</h3><p>{item.description}</p><div className="found-location"><MapPin size={14} />{item.location}</div><div className="found-footer"><div className="author-line"><Avatar initials={item.reporter.split(" ").map((n) => n[0]).join("")} size="sm" /><div><b>{item.reporter}</b><small>{formatDate(item.date)}</small></div></div>{item.type !== "Resolved" && item.type !== "Claimed" && <button className="text-link" onClick={() => { setFoundItems((old) => old.map((x) => x.id === item.id ? { ...x, type: item.type === "Lost" ? "Found" : "Claimed" } : x)); notify(item.type === "Lost" ? "Item marked as found" : "Item marked as claimed"); }}>{item.type === "Lost" ? "I found it" : "Claim item"} <ArrowRight size={13} /></button>}</div>
+        <CommentSection target="lost_found" targetId={item.id} />
+      </div>
+    </Card>)}</div> : <EmptyState title="No items found" description="Try another search or report the first item." action={<Button size="sm" onClick={() => setOpen(true)}>Report an item</Button>} />}
     <Modal open={open} onClose={closeForm} title="Report an item" description="Add a few details so your housemates can help."><Form onSubmit={submit} className="form-stack"><Field label="Item name">{textInput({ placeholder: "e.g. Silver keychain", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })}</Field><Field label="Description"><textarea className="textarea" rows={3} placeholder="Any details that might help identify it?" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field><div className="field-row"><Field label="Item type"><select className="input" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}><option>Lost</option><option>Found</option></select></Field><Field label="Category"><select className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{["Personal items", "Keys", "Accessories", "Electronics", "Clothing", "Other"].map((x) => <option key={x}>{x}</option>)}</select></Field></div><Field label="Where was it lost or found?">{textInput({ placeholder: "e.g. Shared kitchen", required: true, value: form.location, onChange: (e) => setForm({ ...form, location: e.target.value }) })}</Field><Field label="Photo (optional)"><label className="upload-box">{image ? <img src={image} alt="Preview" /> : <><ImagePlus size={20} /><span>Add a photo</span><small>JPG, PNG or WEBP</small></>}<input type="file" accept="image/*" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} /></label>{image && <button type="button" className="text-link remove-image" onClick={() => { setImage(""); setImageFile(null); }}>Remove photo</button>}</Field><ModalActions><Button variant="outline" type="button" onClick={closeForm}>Cancel</Button><Button type="submit">Share item</Button></ModalActions></Form></Modal>
   </div>;
 }

@@ -3,7 +3,7 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { PushNotifications } from "@capacitor/push-notifications";
 import type { User } from "@supabase/supabase-js";
-import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type NotificationPreferences, type PackageItem, type Payment } from "./data";
+import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type AnnouncementMedia, type Bill, type CommentTarget, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseholdComment, type HouseRule, type Member, type ModerationAction, type NotificationItem, type NotificationPreferences, type PackageItem, type Payment } from "./data";
 import { isSupabaseConfigured, supabase } from "./supabase";
 
 type ToastInfo = { message: string; type: "success" | "error" | "info" } | null;
@@ -101,6 +101,8 @@ type AppContextValue = {
   markAllNotificationsRead: () => Promise<void>;
   markNotificationRead: (id: string, read: boolean) => Promise<void>;
   updateNotificationPreferences: (changes: Partial<NotificationPreferences>) => Promise<void>;
+  loadComments: (target: CommentTarget, targetId: string) => Promise<HouseholdComment[]>;
+  addComment: (target: CommentTarget, targetId: string, body: string) => Promise<void>;
   reportAnnouncement: (post: Announcement, reason: ContentReportReason, details: string) => Promise<void>;
   getContentReports: () => Promise<ContentReport[]>;
   moderateContentReport: (reportId: string, action: ModerationAction, suspensionDays?: number) => Promise<void>;
@@ -1267,6 +1269,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNotifications((old) => old.map((item) => item.id === id ? { ...item, read } : item));
   }, [currentUser.id]);
 
+  const loadComments = useCallback(async (target: CommentTarget, targetId: string) => {
+    if (!currentHousehold?.id) return [];
+    const client = getClient();
+    const result = target === "announcement"
+      ? await client.from("announcement_comments").select("id, user_id, body, created_at").eq("announcement_id", targetId).eq("household_id", currentHousehold.id).order("created_at", { ascending: true })
+      : await client.from("lost_found_comments").select("id, user_id, body, created_at").eq("lost_found_item_id", targetId).eq("household_id", currentHousehold.id).order("created_at", { ascending: true });
+    if (result.error) throw result.error;
+    const rows = (result.data || []) as Array<{ id: string; user_id: string; body: string; created_at: string }>;
+    const userIds = [...new Set(rows.map((row) => row.user_id))];
+    const profileResult = userIds.length
+      ? await client.from("profiles").select("id, first_name, full_name").in("id", userIds)
+      : { data: [], error: null };
+    if (profileResult.error) throw profileResult.error;
+    const names = new Map(((profileResult.data || []) as Array<{ id: string; first_name?: string | null; full_name?: string | null }>).map((profile) => [profile.id, profile.first_name || profile.full_name || "Housemate"]));
+    return rows.map((row) => ({ id: row.id, body: row.body, author: names.get(row.user_id) || "Housemate", authorId: row.user_id, createdAt: row.created_at }));
+  }, [currentHousehold?.id]);
+
+  const addComment = useCallback(async (target: CommentTarget, targetId: string, body: string) => {
+    if (!currentUser.id || !currentHousehold?.id) throw new Error("Choose a household before commenting.");
+    const text = body.trim();
+    if (!text) throw new Error("Write a comment first.");
+    if (text.length > 1000) throw new Error("Comments must be 1,000 characters or fewer.");
+    const comment = { household_id: currentHousehold.id, user_id: currentUser.id, body: text };
+    const result = target === "announcement"
+      ? await getClient().from("announcement_comments").insert({ ...comment, announcement_id: targetId })
+      : await getClient().from("lost_found_comments").insert({ ...comment, lost_found_item_id: targetId });
+    if (result.error) throw result.error;
+  }, [currentHousehold?.id, currentUser.id]);
+
   const updateNotificationPreferences = useCallback(async (changes: Partial<NotificationPreferences>) => {
     if (!currentUser.id) throw new Error("Sign in before changing notification preferences.");
     const next = { ...notificationPreferencesRef.current, ...changes };
@@ -1484,6 +1515,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     markAllNotificationsRead,
     markNotificationRead,
     updateNotificationPreferences,
+    loadComments,
+    addComment,
     reportAnnouncement,
     getContentReports,
     moderateContentReport,

@@ -42,6 +42,10 @@ Apply `202612200001_notification_preferences.sql` before deploying the notificat
 
 The Android app registers silent and sound-enabled channels for routine and emergency notifications. The phone's notification permissions, per-channel settings, silent mode, and Do Not Disturb can still override app sound preferences. After applying the migration, deploy the updated `send-household-push` function and rebuild/reinstall the Android app so the new channels are available.
 
+## Board and Lost & Found comments
+
+Apply `202612200002_household_comments.sql` before deploying the comments UI. It adds separate comment threads for Board posts and Lost & Found items, limits reads and writes to current household members, caps comments at 1,000 characters, cascades comment cleanup when a parent post/item is deleted, and publishes both tables to Supabase Realtime. The app loads a thread when opened and refreshes it as household members add comments.
+
 Build and install the Android client to create the emergency notification channel with the included sound asset.
 
 ## Android background push notifications

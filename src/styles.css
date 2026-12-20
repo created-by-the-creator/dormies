@@ -282,6 +282,25 @@ kbd { color: var(--subtle); background: var(--surface-soft); border: 1px solid v
 .board-media-viewer { display: grid; max-height: min(70vh, 640px); place-items: center; overflow: hidden; background: #101510; border-radius: 10px; }
 .board-media-viewer img, .board-media-viewer video { display: block; max-width: 100%; max-height: min(70vh, 640px); object-fit: contain; }
 .announcement-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 15px; padding-top: 11px; border-top: 1px solid var(--line); }
+.comment-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.comment-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 7px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; font: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
+.comment-toggle:hover { color: var(--pine); background: var(--surface-soft); }
+.comment-count { display: grid; min-width: 18px; height: 18px; place-items: center; padding: 0 5px; color: var(--pine); background: var(--surface-soft); border-radius: 10px; font-size: 9px; }
+.comment-thread { display: grid; gap: 10px; margin-top: 8px; }
+.comment-list { display: grid; gap: 12px; max-height: 260px; overflow: auto; padding: 2px 1px; }
+.comment-row { display: grid; grid-template-columns: 27px minmax(0, 1fr); gap: 8px; }
+.comment-avatar { display: grid; width: 27px; height: 27px; place-items: center; color: var(--pine); background: var(--surface-soft); border-radius: 50%; font-size: 9px; font-weight: 750; }
+.comment-copy { min-width: 0; }
+.comment-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.comment-meta b { color: var(--ink); font-size: 10px; }
+.comment-meta time { flex: 0 0 auto; color: var(--subtle); font-size: 9px; }
+.comment-copy p { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-empty { margin: 0; color: var(--subtle); font-size: 10px; }
+.comment-form { display: grid; gap: 7px; }
+.comment-form .textarea { min-height: 58px; padding: 9px 10px; font-size: 11px; }
+.comment-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.comment-form-footer small { color: var(--subtle); font-size: 9px; }
+.comment-form-footer .btn { min-height: 30px; padding: 0 10px; font-size: 10px; }
 .author-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .author-line > div { display: flex; flex-direction: column; gap: 3px; }
 .author-line b { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
