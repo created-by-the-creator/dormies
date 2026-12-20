@@ -4,11 +4,11 @@ import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Capacitor } from "@capacitor/core";
-import { ArrowDownToLine, ArrowDownUp, ArrowRight, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, HandHelping, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Play, Plus, QrCode, ScanLine, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
+import { ArrowDownToLine, ArrowDownUp, ArrowRight, Bell, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, HandHelping, Heart, ImagePlus, MapPin, Package, Pencil, Pin, Play, Plus, QrCode, ScanLine, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
 import { useApp } from "./context";
 import { Avatar, Badge, BrandLogo, Button, Card, EmptyState, Field, FilterPills, Form, inputClass, Modal, ModalActions, PageTitle, SearchBox } from "./components";
 import { InviteQrCode, InviteQrScanner } from "./qr";
-import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type PackageItem } from "./data";
+import { daysUntilDue, formatDate, formatPeso, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type HouseRule, type Member, type NotificationPreferences, type PackageItem } from "./data";
 const textInput = (props: React.InputHTMLAttributes<HTMLInputElement>) => <input className={inputClass} {...props} />;
 const isIosDevice = () => /iPhone|iPad|iPod/i.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -34,7 +34,7 @@ const boardVideoDuration = (file: File) => new Promise<number>((resolve, reject)
 });
 
 export function NotificationsPage() {
-  const { notifications, markAllNotificationsRead, notify } = useApp();
+  const { notifications, markAllNotificationsRead, markNotificationRead, notify } = useApp();
   const hasUnread = notifications.some((item) => !item.read);
   const markAllRead = () => {
     void markAllNotificationsRead()
@@ -47,6 +47,9 @@ export function NotificationsPage() {
       <span className={`notification-dot ${item.kind === "alert" ? "dot-red" : item.kind === "package" ? "dot-green" : "dot-amber"}`} />
       <div className="notification-page-copy"><b>{item.title}</b><p>{item.message}</p><small>{formatDate(item.date)}</small></div>
       {!item.read && <span className="notification-unread-label">New</span>}
+      <button type="button" className="notification-row-action" onClick={() => void markNotificationRead(item.id, !item.read).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update this notification.", "error"))} aria-label={item.read ? `Mark ${item.title} as unread` : `Mark ${item.title} as read`}>
+        {item.read ? "Mark unread" : "Mark read"}
+      </button>
     </div>)}</Card> : <EmptyState title="No notifications yet" description="Updates from your household will show up here." />}
   </div>;
 }
@@ -527,8 +530,15 @@ export function HelpiesPage() {
   </div>;
 }
 
+function NotificationPreferenceToggle({ title, description, checked, disabled, onChange }: { title: string; description: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
+  return <label className={`notification-preference-row${disabled ? " is-saving" : ""}`}>
+    <span><b>{title}</b><small>{description}</small></span>
+    <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+  </label>;
+}
+
 export function ProfilePage() {
-  const { currentUser, currentHousehold, members, updateProfile, changeMemberRole, removeHouseholdMember, leaveHousehold, rotateInvite, changePassword, signOut, notify } = useApp();
+  const { currentUser, currentHousehold, members, updateProfile, changeMemberRole, removeHouseholdMember, leaveHousehold, rotateInvite, changePassword, signOut, notify, notificationPreferences, updateNotificationPreferences } = useApp();
   const navigate = useNavigate();
   const [modal, setModal] = useState<"profile" | "password" | "leave" | "logout" | "invite" | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
@@ -540,12 +550,24 @@ export function ProfilePage() {
   const [copied, setCopied] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingNotificationPreferences, setSavingNotificationPreferences] = useState(false);
   const canManage = currentUser.role === "Owner" || currentUser.role === "Admin";
   const owner = members.find((member) => member.role === "Owner");
   const profileFullName = [currentUser.firstName, currentUser.middleName, currentUser.lastName].filter(Boolean).join(" ") || currentUser.name;
   useEffect(() => setInviteCode(currentHousehold?.inviteCode || ""), [currentHousehold]);
   const openProfileEditor = () => { setFirstName(currentUser.firstName || currentUser.name); setMiddleName(currentUser.middleName || ""); setLastName(currentUser.lastName || ""); setEmail(currentUser.email); setModal("profile"); };
   const saveProfile = async (event: FormEvent) => { event.preventDefault(); try { await updateProfile({ firstName, middleName, lastName }, email); setModal(null); notify("Profile updated"); } catch (error) { notify(error instanceof Error ? error.message : "The profile could not be updated.", "error"); } };
+  const saveNotificationPreference = async (key: keyof NotificationPreferences, enabled: boolean) => {
+    setSavingNotificationPreferences(true);
+    try {
+      await updateNotificationPreferences({ [key]: enabled });
+      notify("Notification preference saved.", "info");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save notification preferences.", "error");
+    } finally {
+      setSavingNotificationPreferences(false);
+    }
+  };
   const savePassword = async (event: FormEvent) => { event.preventDefault(); if (password !== confirmPassword) { notify("The passwords do not match.", "error"); return; } try { await changePassword(password); setModal(null); setPassword(""); setConfirmPassword(""); notify("Password updated"); } catch (error) { notify(error instanceof Error ? error.message : "The password could not be updated.", "error"); } };
   const copyInvite = () => { if (!inviteCode) return; void navigator.clipboard.writeText(inviteCode).then(() => { setCopied(true); notify("Invitation code copied"); }).catch(() => notify("Could not copy the invitation code.", "error")); };
   const generateInvite = async () => { try { const next = await rotateInvite(); setInviteCode(next); setCopied(false); notify("Invitation code updated"); } catch (error) { notify(error instanceof Error ? error.message : "The invitation code could not be updated.", "error"); } };
@@ -563,6 +585,23 @@ export function ProfilePage() {
     <PageTitle eyebrow="MAKE YOURSELF AT HOME" title="Profile & settings" description="Your space, your details, your household." />
     <div className="profile-layout"><div className="profile-main">
       <Card className="profile-card"><div className="profile-card-head"><div className="profile-identity"><Avatar initials={currentUser.initials} color={currentUser.color} size="lg" /><div><h2>{profileFullName}</h2><p>{currentUser.email}</p><Badge>{currentUser.role}</Badge></div></div><Button variant="outline" size="sm" onClick={openProfileEditor}><Pencil size={14} /> Edit profile</Button></div><div className="profile-detail-grid"><div><small>FIRST NAME</small><b>{currentUser.firstName || currentUser.name}</b></div><div><small>MIDDLE NAME</small><b>{currentUser.middleName || "Not provided"}</b></div><div><small>LAST NAME</small><b>{currentUser.lastName || "Not provided"}</b></div><div><small>HOUSEHOLD ROLE</small><b>{currentUser.role}</b></div><div><small>HOUSEHOLD</small><b>{currentHousehold?.name || "Not set"}</b></div><div><small>EMAIL ADDRESS</small><b>{currentUser.email}</b></div></div></Card>
+      <Card className="notification-preferences-card">
+        <div className="card-title-row"><div><h2>Notifications</h2><p>Choose which household updates reach your inbox and device.</p></div><Bell size={19} aria-hidden="true" /></div>
+        <div className="notification-preference-list">
+          <NotificationPreferenceToggle title="Board updates" description="New household posts and announcements" checked={notificationPreferences.board} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("board", enabled)} />
+          <NotificationPreferenceToggle title="PackagePal" description="New delivery and package updates" checked={notificationPreferences.packages} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("packages", enabled)} />
+          <NotificationPreferenceToggle title="DueBuddy bills" description="Upcoming bill reminders and due-date updates" checked={notificationPreferences.bills} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("bills", enabled)} />
+          <NotificationPreferenceToggle title="Lost & Found" description="New lost or found item updates" checked={notificationPreferences.lostFound} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("lostFound", enabled)} />
+          <NotificationPreferenceToggle title="Helpies" description="Household assistance requests and emergency alerts" checked={notificationPreferences.helpies} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("helpies", enabled)} />
+        </div>
+        <div className="notification-sound-section"><div className="section-kicker">SOUND</div>
+          <div className="notification-preference-list">
+            <NotificationPreferenceToggle title="Routine notification sounds" description="Board, PackagePal, DueBuddy, and other updates" checked={notificationPreferences.routineSound} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("routineSound", enabled)} />
+            <NotificationPreferenceToggle title="Emergency Helpies sound" description="Play the distinct alert tone for emergency requests" checked={notificationPreferences.emergencySound} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("emergencySound", enabled)} />
+          </div>
+          <p className="notification-preference-note">Your phone’s notification, silent, and Do Not Disturb settings can still override these preferences.</p>
+        </div>
+      </Card>
       <Card className="members-card"><div className="card-title-row"><div><h2>Household members <span className="member-count">{members.length}</span></h2><p>People who make this place home.</p></div>{canManage && <Button variant="outline" size="sm" onClick={() => setModal("invite")}><Plus size={14} /> Invite member</Button>}</div>{members.length ? <div className="members-list">{members.map((member) => <div className="member-row" key={member.id}><Avatar initials={member.initials} color={member.color} /><div className="member-info"><b>{member.name}{member.id === currentUser.id && <span className="you-tag">You</span>}</b><small>{member.email}</small></div>{canManage && member.id !== currentUser.id ? <><select aria-label={`Role for ${member.name}`} className="role-select" value={member.role} onChange={(event) => { const role = event.target.value as typeof member.role; void changeMemberRole(member.id, role).then(() => notify(`${member.name}'s role updated`)).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update the member role.", "error")); }}><option>Admin</option><option>Member</option>{currentUser.role === "Owner" && <option>Owner</option>}</select>{member.role !== "Owner" && <MemberActionsMenu memberName={member.name} onRemove={() => setMemberToRemove(member)} />}</> : <Badge>{member.role}</Badge>}</div>)}</div> : <EmptyState title="No household members yet" description="Invite people you live with to share this space." />}{!canManage && <div className="member-permission-note"><ShieldCheck size={15} /> Only an Owner or Admin can invite members or update roles.</div>}</Card>
     </div><aside className="profile-side">
       <Card className="household-details-card"><div className="house-card-icon">⌂</div><div className="section-kicker">YOUR SHARED HOME</div><h2>{currentHousehold?.name || "No household selected"}</h2><p>{currentHousehold?.address || "Create a household or join with an invitation code."}</p><div className="household-facts"><span><Users size={15} /> {members.length} members</span>{currentHousehold?.address && <span><MapPin size={15} /> {currentHousehold.address}</span>}</div><div className="household-owner">{owner ? <><Avatar initials={owner.initials} color={owner.color} size="sm" /><span>{owner.name}</span><Badge>Owner</Badge></> : <span>Household owner not available</span>}</div>{currentHousehold && <button className="invite-code-row" onClick={() => setModal("invite")}><div><small>INVITE CODE</small><b>{canManage ? inviteCode || "Unavailable" : "••••••"}</b></div><span>{canManage ? "Manage" : "Ask an admin"}</span></button>}</Card>

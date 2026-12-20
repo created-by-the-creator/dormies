@@ -36,6 +36,12 @@ Deploy the updated push sender after applying the migration:
 supabase functions deploy send-household-push
 ```
 
+## Notification preferences and inbox controls
+
+Apply `202612200001_notification_preferences.sql` before deploying the notification settings UI. It creates per-user preferences for Board, PackagePal, DueBuddy, Lost & Found, and Helpies, plus separate routine and emergency sound switches. Users can update only their own settings. New disabled-category inbox rows are suppressed at insert time, and the push sender also checks preferences before delivery. Existing inbox rows are retained; each user can mark individual notifications read or unread from the Notifications page, or mark all as read.
+
+The Android app registers silent and sound-enabled channels for routine and emergency notifications. The phone's notification permissions, per-channel settings, silent mode, and Do Not Disturb can still override app sound preferences. After applying the migration, deploy the updated `send-household-push` function and rebuild/reinstall the Android app so the new channels are available.
+
 Build and install the Android client to create the emergency notification channel with the included sound asset.
 
 ## Android background push notifications

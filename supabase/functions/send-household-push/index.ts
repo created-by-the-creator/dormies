@@ -2,6 +2,17 @@ import { getAdminClient, corsHeaders } from "../_shared/anonymize-user.ts";
 
 type JsonRecord = Record<string, unknown>;
 type PushKind = "announcement" | "notification" | "helpies" | "helpies_normal" | "bill";
+type PreferenceColumn = "board" | "packages" | "bills" | "lost_found" | "helpies";
+type UserNotificationPreferences = {
+  user_id: string;
+  board: boolean;
+  packages: boolean;
+  bills: boolean;
+  lost_found: boolean;
+  helpies: boolean;
+  routine_sound: boolean;
+  emergency_sound: boolean;
+};
 
 type FirebaseServiceAccount = {
   project_id: string;
@@ -135,6 +146,18 @@ async function getRecipients(admin: ReturnType<typeof getAdminClient>["client"],
   return [...new Set((data || []).map((member) => member.user_id).filter((userId) => userId && userId !== senderId))];
 }
 
+function getPreferenceColumn(table: string, record: JsonRecord): PreferenceColumn | null {
+  if (table === "announcements") return "board";
+  if (table === "emergency_alerts") return "helpies";
+  const kind = stringValue(record.kind);
+  if (kind === "announcement" || kind === "board") return "board";
+  if (kind === "package" || kind === "packages") return "packages";
+  if (kind === "bill" || kind === "bills") return "bills";
+  if (kind === "lost_found" || kind === "lost-found") return "lost_found";
+  if (kind === "alert" || kind === "helpies" || kind === "helpies_normal") return "helpies";
+  return null;
+}
+
 async function sendToDevice(
   token: string,
   accessToken: string,
@@ -144,6 +167,7 @@ async function sendToDevice(
   route: string,
   kind: PushKind,
   channelId: string,
+  soundEnabled: boolean,
 ) {
   const urgent = kind === "helpies";
   const response = await fetch(
@@ -162,12 +186,12 @@ async function sendToDevice(
             priority: urgent ? "HIGH" : "NORMAL",
             notification: {
               channel_id: channelId,
-              sound: "default",
+              ...(soundEnabled ? { sound: "default" } : {}),
             },
           },
           apns: {
             headers: { "apns-priority": urgent ? "10" : "5" },
-            payload: { aps: { sound: "default" } },
+            payload: { aps: soundEnabled ? { sound: "default" } : {} },
           },
           data: { kind, route },
         },
@@ -217,13 +241,28 @@ Deno.serve(async (request) => {
     }
 
     const { client: admin } = getAdminClient();
-    const recipients = await getRecipients(admin, table, record);
+    let recipients = await getRecipients(admin, table, record);
     if (!recipients.length) return respond({ delivered: 0 });
 
+    const preferenceColumn = getPreferenceColumn(table, record);
+    const { data: preferenceRows, error: preferenceError } = await admin.from("notification_preferences")
+      .select("user_id, board, packages, bills, lost_found, helpies, routine_sound, emergency_sound")
+      .in("user_id", recipients);
+    if (preferenceError) throw preferenceError;
+    const preferencesByUser = new Map(((preferenceRows || []) as UserNotificationPreferences[]).map((row) => [row.user_id, row]));
+    if (preferenceColumn) {
+      recipients = recipients.filter((userId) => preferencesByUser.get(userId)?.[preferenceColumn] !== false);
+    }
+    if (!recipients.length) return respond({ delivered: 0, suppressed: "recipient preferences" });
+
     const { data: devices, error: deviceError } = await admin.from("device_push_tokens")
-      .select("token").in("user_id", recipients);
+      .select("token, user_id").in("user_id", recipients);
     if (deviceError) throw deviceError;
-    const tokens = [...new Set((devices || []).map((device) => device.token).filter(Boolean))];
+    const devicesByToken = new Map<string, string>();
+    for (const device of devices || []) {
+      if (device.token && device.user_id) devicesByToken.set(device.token, device.user_id);
+    }
+    const tokens = [...devicesByToken.keys()];
     if (!tokens.length) return respond({ delivered: 0 });
 
     let title: string;
@@ -257,10 +296,15 @@ Deno.serve(async (request) => {
 
     const serviceAccount = getServiceAccount();
     const accessToken = await getFirebaseAccessToken(serviceAccount);
-    const channelId = kind === "helpies" ? "helpies_emergency" : "household_updates";
-    const results = await Promise.all(tokens.map((token) =>
-      sendToDevice(token, accessToken, serviceAccount.project_id, title, body, route, kind, channelId)
-    ));
+    const results = await Promise.all(tokens.map((token) => {
+      const preferences = preferencesByUser.get(devicesByToken.get(token) || "");
+      const urgent = kind === "helpies";
+      const soundEnabled = urgent ? preferences?.emergency_sound !== false : preferences?.routine_sound !== false;
+      const channelId = urgent
+        ? soundEnabled ? "helpies_emergency" : "helpies_emergency_silent"
+        : soundEnabled ? "household_updates" : "household_updates_silent";
+      return sendToDevice(token, accessToken, serviceAccount.project_id, title, body, route, kind, channelId, soundEnabled);
+    }));
     const invalidTokens = tokens.filter((_, index) => results[index].invalidToken);
     if (invalidTokens.length) {
       const { error } = await admin.from("device_push_tokens").delete().in("token", invalidTokens);

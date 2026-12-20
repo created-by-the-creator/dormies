@@ -124,6 +124,16 @@ export type NotificationItem = {
   read: boolean;
 };
 
+export type NotificationPreferences = {
+  board: boolean;
+  packages: boolean;
+  bills: boolean;
+  lostFound: boolean;
+  helpies: boolean;
+  routineSound: boolean;
+  emergencySound: boolean;
+};
+
 export type ContentReportReason =
   | "inappropriate_content"
   | "harassment_or_threats"

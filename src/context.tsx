@@ -3,7 +3,7 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { PushNotifications } from "@capacitor/push-notifications";
 import type { User } from "@supabase/supabase-js";
-import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type PackageItem, type Payment } from "./data";
+import { daysUntilDue, firstNameOnly, formatPeso, initialsFor, type Alert, type Announcement, type AnnouncementMedia, type Bill, type ContentReport, type ContentReportReason, type FoundItem, type Household, type HouseRule, type Member, type ModerationAction, type NotificationItem, type NotificationPreferences, type PackageItem, type Payment } from "./data";
 import { isSupabaseConfigured, supabase } from "./supabase";
 
 type ToastInfo = { message: string; type: "success" | "error" | "info" } | null;
@@ -27,6 +27,7 @@ type FoundItemRow = { id: string; title: string; description: string; item_type:
 type AlertRow = { id: string; emergency_type: string; message: string; status: Alert["status"]; reporter_id: string; created_at: string; urgency?: "normal" | "emergency" };
 type RuleRow = { id: string; title: string; detail: string; icon: string; pinned: boolean };
 type NotificationRow = { id: string; title: string; message: string; kind: string; read_at: string | null; created_at: string };
+type NotificationPreferencesRow = { board: boolean; packages: boolean; bills: boolean; lost_found: boolean; helpies: boolean; routine_sound: boolean; emergency_sound: boolean };
 type PaymentRow = { id: string; bill_id: string; paid_by: string; amount: number | string; payment_method: string; paid_at: string };
 type MemberRow = { user_id: string; role: Member["role"] };
 type AcknowledgementRow = { alert_id: string; user_id: string };
@@ -57,6 +58,7 @@ type AppContextValue = {
   members: Member[];
   rules: HouseRule[];
   notifications: NotificationItem[];
+  notificationPreferences: NotificationPreferences;
   payments: Payment[];
   announcements: Announcement[];
   setAnnouncements: Dispatch<SetStateAction<Announcement[]>>;
@@ -97,6 +99,8 @@ type AppContextValue = {
   setAnnouncementPinned: (id: string, pinned: boolean) => Promise<void>;
   deleteAnnouncement: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
+  markNotificationRead: (id: string, read: boolean) => Promise<void>;
+  updateNotificationPreferences: (changes: Partial<NotificationPreferences>) => Promise<void>;
   reportAnnouncement: (post: Announcement, reason: ContentReportReason, details: string) => Promise<void>;
   getContentReports: () => Promise<ContentReport[]>;
   moderateContentReport: (reportId: string, action: ModerationAction, suspensionDays?: number) => Promise<void>;
@@ -105,6 +109,20 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null);
 const emptyUser: Member = { id: "", name: "", email: "", role: "Member", initials: "", color: "" };
+const defaultNotificationPreferences: NotificationPreferences = {
+  board: true, packages: true, bills: true, lostFound: true, helpies: true,
+  routineSound: true, emergencySound: true,
+};
+
+function notificationPreferenceKey(kind: unknown): keyof Pick<NotificationPreferences, "board" | "packages" | "bills" | "lostFound" | "helpies"> | null {
+  if (typeof kind !== "string") return null;
+  if (kind === "announcement" || kind === "board") return "board";
+  if (kind === "package" || kind === "packages") return "packages";
+  if (kind === "bill" || kind === "bills") return "bills";
+  if (kind === "lost_found" || kind === "lost-found") return "lostFound";
+  if (kind === "helpies" || kind === "helpies_normal" || kind === "alert") return "helpies";
+  return null;
+}
 
 function billReminderId(key: string) {
   let hash = 0;
@@ -170,6 +188,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [rules, setRules] = useState<HouseRule[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(defaultNotificationPreferences);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [currentHousehold, setCurrentHousehold] = useState<Household | null>(null);
@@ -186,6 +205,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const alertsRef = useRef<Alert[]>([]);
   const householdRef = useRef<Household | null>(null);
   const userRef = useRef<Member>(emptyUser);
+  const notificationPreferencesRef = useRef<NotificationPreferences>(defaultNotificationPreferences);
   const membersRef = useRef<Member[]>([]);
   const loadVersion = useRef(0);
   const pushTokenRef = useRef<string | null>(null);
@@ -198,6 +218,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setToast({ message, type });
     window.setTimeout(() => setToast(null), 4200);
   }, []);
+
+  useEffect(() => {
+    notificationPreferencesRef.current = defaultNotificationPreferences;
+    setNotificationPreferences(defaultNotificationPreferences);
+  }, [currentUser.id]);
 
   useEffect(() => {
     const client = supabase;
@@ -241,9 +266,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         importance: 3, vibration: true,
       });
       await PushNotifications.createChannel({
+        id: "household_updates_silent", name: "Household updates (silent)",
+        description: "Routine household notifications without sound",
+        importance: 3, sound: "", vibration: true,
+      });
+      await PushNotifications.createChannel({
         id: "helpies_emergency", name: "Helpies emergency alerts",
         description: "High-priority emergency requests with the distinct Dormies alert sound",
         importance: 5, sound: "helpies_emergency.wav", vibration: true,
+      });
+      await PushNotifications.createChannel({
+        id: "helpies_emergency_silent", name: "Helpies emergency alerts (silent)",
+        description: "High-priority emergency requests without sound",
+        importance: 5, sound: "", vibration: true,
       });
 
       await addListener(() => PushNotifications.addListener("registration", ({ value }) => {
@@ -269,7 +304,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }));
       await addListener(() => PushNotifications.addListener("pushNotificationReceived", (notification) => {
         if (!active) return;
-        const urgent = notification.data?.kind === "helpies";
+        const kind = notification.data?.kind;
+        const preferenceKey = notificationPreferenceKey(kind);
+        if (preferenceKey && !notificationPreferencesRef.current[preferenceKey]) return;
+        const urgent = kind === "helpies";
+        const soundEnabled = urgent ? notificationPreferencesRef.current.emergencySound : notificationPreferencesRef.current.routineSound;
         const title = notification.title || (urgent ? "Helpies emergency alert" : "Dormies update");
         const body = notification.body || "Open Dormies to view the latest household update.";
         void LocalNotifications.schedule({
@@ -277,7 +316,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
             id: Math.max(1, Date.now() % 2147483647),
             title,
             body,
-            channelId: urgent ? "helpies_emergency" : "household_updates",
+            channelId: urgent
+              ? soundEnabled ? "helpies_emergency" : "helpies_emergency_silent"
+              : soundEnabled ? "household_updates" : "household_updates_silent",
             extra: { route: notification.data?.route },
           }],
         }).catch((error: unknown) => {
@@ -307,6 +348,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authenticated || !currentUser.id || !currentHousehold?.id) return;
     const storageKey = `dormies-bill-reminders-${currentUser.id}`;
+    const soundStorageKey = `${storageKey}-sound`;
+    const currentSoundSetting = notificationPreferences.routineSound ? "on" : "off";
     let scheduled: Record<string, number> = {};
     try {
       scheduled = JSON.parse(window.localStorage.getItem(storageKey) || "{}") as Record<string, number>;
@@ -315,7 +358,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const desired = new Map<string, { at: Date; days: number; title: string; body: string }>();
-    for (const bill of bills) {
+    for (const bill of notificationPreferences.bills ? bills : []) {
       const days = daysUntilDue(bill.due);
       if (bill.status !== "Upcoming" || days === null || days < 0 || days > 3) continue;
       const dueDate = new Date(`${bill.due}T00:00:00`);
@@ -331,19 +374,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    const staleKeys = Object.keys(scheduled).filter((key) => !desired.has(key));
+    const soundChanged = window.localStorage.getItem(soundStorageKey) !== null
+      && window.localStorage.getItem(soundStorageKey) !== currentSoundSetting;
+    const staleKeys = Object.keys(scheduled).filter((key) => soundChanged || !desired.has(key));
+    const cancelStale = staleKeys.length
+      ? LocalNotifications.cancel({ notifications: staleKeys.map((key) => ({ id: scheduled[key] })) }).catch(() => undefined)
+      : Promise.resolve();
     if (staleKeys.length) {
-      void LocalNotifications.cancel({ notifications: staleKeys.map((key) => ({ id: scheduled[key] })) }).catch(() => undefined);
       for (const key of staleKeys) delete scheduled[key];
     }
 
     const pending = [...desired.entries()].filter(([key]) => !scheduled[key]);
-    if (!pending.length) return;
+    if (!pending.length) {
+      window.localStorage.setItem(soundStorageKey, currentSoundSetting);
+      window.localStorage.setItem(storageKey, JSON.stringify(scheduled));
+      return;
+    }
 
     void (async () => {
       try {
         const permission = await LocalNotifications.checkPermissions();
         if (permission.display !== "granted") return;
+        await cancelStale;
         await LocalNotifications.schedule({
           notifications: pending.map(([key, reminder]) => {
             const id = billReminderId(key);
@@ -353,18 +405,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
               title: reminder.title,
               body: reminder.body,
               schedule: { at: reminder.at },
-              channelId: "household_updates",
-              sound: "default",
+              channelId: notificationPreferences.routineSound ? "household_updates" : "household_updates_silent",
+              sound: notificationPreferences.routineSound ? "default" : undefined,
               extra: { route: "/app/bills" },
             };
           }),
         });
         window.localStorage.setItem(storageKey, JSON.stringify(scheduled));
+        window.localStorage.setItem(soundStorageKey, currentSoundSetting);
       } catch {
         // Local notifications are a fallback; server push is the primary path.
       }
     })();
-  }, [authenticated, bills, currentHousehold?.id, currentUser.id]);
+  }, [authenticated, bills, currentHousehold?.id, currentUser.id, notificationPreferences.bills, notificationPreferences.routineSound]);
 
   const setCollection = useCallback(<T extends RecordItem>(
     kind: TableName,
@@ -394,7 +447,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const loadHouseholdData = useCallback(async (householdId: string) => {
     const client = getClient();
-    const [memberResult, announcementResult, packageResult, billResult, foundResult, alertResult, ruleResult, notificationResult, paymentResult] = await Promise.all([
+    const activeUserId = userRef.current.id;
+    const [memberResult, announcementResult, packageResult, billResult, foundResult, alertResult, ruleResult, notificationResult, paymentResult, preferenceResult] = await Promise.all([
       client.from("household_members").select("user_id, role").eq("household_id", householdId),
       client.from("announcements").select("*").eq("household_id", householdId).order("created_at", { ascending: false }),
       client.from("packages").select("*").eq("household_id", householdId).order("created_at", { ascending: false }),
@@ -404,8 +458,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       client.from("house_rules").select("*").eq("household_id", householdId).order("created_at", { ascending: true }),
       client.from("notifications").select("*").order("created_at", { ascending: false }),
       client.from("bill_payments").select("*").eq("household_id", householdId).order("paid_at", { ascending: false }),
+      activeUserId
+        ? client.from("notification_preferences").select("board, packages, bills, lost_found, helpies, routine_sound, emergency_sound").eq("user_id", activeUserId).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
     ]);
-    for (const result of [memberResult, announcementResult, packageResult, billResult, foundResult, alertResult, ruleResult, notificationResult, paymentResult]) {
+    for (const result of [memberResult, announcementResult, packageResult, billResult, foundResult, alertResult, ruleResult, notificationResult, paymentResult, preferenceResult]) {
       if (result.error) throw result.error;
     }
 
@@ -498,6 +555,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nextNotifications = ((notificationResult.data || []) as NotificationRow[]).map((row) => ({
       id: row.id, title: row.title, message: row.message, kind: row.kind, date: row.created_at, read: Boolean(row.read_at),
     }));
+    const preferenceRow = preferenceResult.data as NotificationPreferencesRow | null;
+    const nextPreferences: NotificationPreferences = preferenceRow ? {
+      board: preferenceRow.board,
+      packages: preferenceRow.packages,
+      bills: preferenceRow.bills,
+      lostFound: preferenceRow.lost_found,
+      helpies: preferenceRow.helpies,
+      routineSound: preferenceRow.routine_sound,
+      emergencySound: preferenceRow.emergency_sound,
+    } : defaultNotificationPreferences;
     const billTitleById = new Map(nextBills.map((bill) => [bill.id, bill.title]));
     const nextPayments = ((paymentResult.data || []) as PaymentRow[]).map((row) => ({
       id: row.id, billId: row.bill_id, billTitle: billTitleById.get(row.bill_id) || "Household bill",
@@ -516,6 +583,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAlertsState(nextAlerts);
     setRules(nextRules);
     setNotifications(nextNotifications);
+    notificationPreferencesRef.current = nextPreferences;
+    setNotificationPreferences(nextPreferences);
     setPayments(nextPayments);
   }, []);
 
@@ -1188,6 +1257,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNotifications((old) => old.map((item) => ({ ...item, read: true })));
   }, [currentUser.id]);
 
+  const markNotificationRead = useCallback(async (id: string, read: boolean) => {
+    if (!currentUser.id) return;
+    const { error } = await getClient().from("notifications")
+      .update({ read_at: read ? new Date().toISOString() : null })
+      .eq("id", id)
+      .eq("user_id", currentUser.id);
+    if (error) throw error;
+    setNotifications((old) => old.map((item) => item.id === id ? { ...item, read } : item));
+  }, [currentUser.id]);
+
+  const updateNotificationPreferences = useCallback(async (changes: Partial<NotificationPreferences>) => {
+    if (!currentUser.id) throw new Error("Sign in before changing notification preferences.");
+    const next = { ...notificationPreferencesRef.current, ...changes };
+    const row = {
+      user_id: currentUser.id,
+      board: next.board,
+      packages: next.packages,
+      bills: next.bills,
+      lost_found: next.lostFound,
+      helpies: next.helpies,
+      routine_sound: next.routineSound,
+      emergency_sound: next.emergencySound,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await getClient().from("notification_preferences").upsert(row, { onConflict: "user_id" });
+    if (error) throw error;
+    notificationPreferencesRef.current = next;
+    setNotificationPreferences(next);
+  }, [currentUser.id]);
+
   const reportAnnouncement = useCallback(async (post: Announcement, reason: ContentReportReason, details: string) => {
     if (!currentUser.id || !currentHousehold) throw new Error("Sign in and select a household before reporting a post.");
     if (!post.authorId || post.authorId === currentUser.id) throw new Error("You can only report another user's post.");
@@ -1342,6 +1441,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     members,
     rules,
     notifications,
+    notificationPreferences,
     payments,
     announcements,
     setAnnouncements,
@@ -1382,6 +1482,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAnnouncementPinned,
     deleteAnnouncement,
     markAllNotificationsRead,
+    markNotificationRead,
+    updateNotificationPreferences,
     reportAnnouncement,
     getContentReports,
     moderateContentReport,

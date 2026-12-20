@@ -620,6 +620,22 @@ kbd { color: var(--subtle); background: var(--surface-soft); border: 1px solid v
 .notification-page-copy p { margin: 5px 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .notification-page-copy small { color: var(--subtle); font-size: 10px; }
 .notification-unread-label { flex: 0 0 auto; padding: 3px 7px; color: #426d53; background: #eaf2eb; border-radius: 6px; font-size: 9px; font-weight: 700; }
+.notification-row-action { flex: 0 0 auto; align-self: center; padding: 7px 9px; color: var(--pine); background: transparent; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
+.notification-row-action:hover { background: var(--surface-soft); }
+.notification-row-action:focus-visible, .notification-preference-row input:focus-visible { outline: 3px solid color-mix(in srgb, var(--pine) 34%, transparent); outline-offset: 2px; }
+.notification-preferences-card > .card-title-row { margin-bottom: 8px; }
+.notification-preferences-card .card-title-row > svg { flex: 0 0 auto; color: var(--pine); }
+.notification-preference-list { display: grid; }
+.notification-preference-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.notification-preference-row:last-child { border-bottom: 0; }
+.notification-preference-row > span { display: grid; gap: 4px; min-width: 0; }
+.notification-preference-row b { font-size: 12px; }
+.notification-preference-row small { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.notification-preference-row input { flex: 0 0 auto; width: 40px; height: 22px; margin: 0; accent-color: var(--pine); cursor: pointer; }
+.notification-preference-row.is-saving { opacity: .6; }
+.notification-sound-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.notification-sound-section > .section-kicker { margin-bottom: 4px; }
+.notification-preference-note { margin: 10px 0 0; color: var(--subtle); font-size: 10px; line-height: 1.5; }
 .welcome-legal-links, .app-footer-legal, .auth-legal-links { display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--subtle); font-size: 10px; }
 .auth-footer .auth-legal-links { justify-content: flex-start; font-size: 9px; }
 .welcome-legal-links { margin-top: 18px; }
@@ -652,9 +668,10 @@ kbd { color: var(--subtle); background: var(--surface-soft); border: 1px solid v
   .auth-page-simple .auth-form .input { min-height: 52px; padding: 12px 14px; font-size: 14px; }
   .auth-page-simple .auth-submit { min-height: 52px; }
   .notifications-page { gap: 18px; }
-  .notification-page-row { gap: 10px; padding: 14px 12px; }
+  .notification-page-row { flex-wrap: wrap; gap: 10px; padding: 14px 12px; }
   .notification-page-copy b { font-size: 12px; }
   .notification-page-copy p { font-size: 11px; }
+  .notification-row-action { margin-left: auto; }
   .app-footer { flex-wrap: wrap; justify-content: space-between; gap: 8px; }
   .app-footer-legal { width: 100%; justify-content: flex-start; font-size: 9px; }
   .auth-footer .auth-legal-links { font-size: 8px; }
