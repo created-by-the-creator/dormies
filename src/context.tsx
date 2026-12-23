@@ -896,6 +896,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [currentUser, households, loadHouseholdData]);
 
   const createHousehold = useCallback(async (name: string, address: string) => {
+    if (households.length >= 2) throw new Error("You can belong to up to two households. Leave one before creating another.");
     const client = getClient();
     const { data, error } = await client.rpc("create_household", { p_name: name, p_address: address });
     if (error) throw error;
@@ -905,7 +906,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (userError) throw userError;
     if (!userResult.user) throw new Error("Your session expired. Sign in again.");
     await hydrateUser(userResult.user);
-  }, [currentUser.id, hydrateUser]);
+  }, [currentUser.id, households.length, hydrateUser]);
 
   const deleteHousehold = useCallback(async () => {
     if (!currentHousehold) throw new Error("Select a household first.");
@@ -956,6 +957,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [currentHousehold, currentUser.id, currentUser.role, households, hydrateUser, loadHouseholdData]);
 
   const joinHousehold = useCallback(async (inviteCode: string) => {
+    if (households.length >= 2) throw new Error("You can belong to up to two households. Leave one before joining another.");
     const client = getClient();
     const { data, error } = await client.rpc("join_household", { p_invite_code: inviteCode });
     if (error) throw error;
@@ -965,7 +967,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (userError) throw userError;
     if (!userResult.user) throw new Error("Your session expired. Sign in again.");
     await hydrateUser(userResult.user);
-  }, [currentUser.id, hydrateUser]);
+  }, [currentUser.id, households.length, hydrateUser]);
 
   const rotateInvite = useCallback(async () => {
     if (!currentHousehold) throw new Error("Create or join a household first.");
