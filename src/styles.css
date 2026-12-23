@@ -642,9 +642,13 @@ kbd { color: var(--subtle); background: var(--surface-soft); border: 1px solid v
 .notification-row-action { flex: 0 0 auto; align-self: center; padding: 7px 9px; color: var(--pine); background: transparent; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
 .notification-row-action:hover { background: var(--surface-soft); }
 .notification-row-action:focus-visible, .notification-preference-row input:focus-visible { outline: 3px solid color-mix(in srgb, var(--pine) 34%, transparent); outline-offset: 2px; }
-.notification-preferences-card > .card-title-row { margin-bottom: 8px; }
-.notification-preferences-card .card-title-row > svg { flex: 0 0 auto; color: var(--pine); }
-.notification-permission-panel { display: flex; align-items: center; gap: 11px; padding: 12px; margin: 4px 0 8px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 11px; }
+.notification-preferences-card { padding: 18px; }
+.notification-preferences-card > .card-title-row { align-items: center; flex-direction: row; gap: 12px; padding-bottom: 13px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.notification-preferences-card > .card-title-row > div { flex: 1; min-width: 0; }
+.notification-preferences-card > .card-title-row h2 { font-size: 16px; }
+.notification-preferences-card > .card-title-row p { max-width: 420px; font-size: 11px; line-height: 1.45; }
+.notification-heading-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; color: var(--pine); background: var(--surface-soft); border: 1px solid var(--line); border-radius: 11px; }
+.notification-permission-panel { display: flex; align-items: center; gap: 11px; padding: 12px; margin: 0 0 4px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 11px; }
 .notification-permission-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; color: var(--pine); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .notification-permission-copy { display: grid; flex: 1; gap: 4px; min-width: 0; }
 .notification-permission-copy > div { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
@@ -670,6 +674,20 @@ kbd { color: var(--subtle); background: var(--surface-soft); border: 1px solid v
 .notification-sound-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .notification-sound-section > .section-kicker { margin-bottom: 4px; }
 .notification-preference-note { margin: 10px 0 0; color: var(--subtle); font-size: 10px; line-height: 1.5; }
+@media (max-width: 680px) {
+  .notification-preferences-card { padding: 14px; }
+  .notification-preferences-card > .card-title-row { align-items: center; flex-direction: row; gap: 9px; padding-bottom: 11px; margin-bottom: 10px; }
+  .notification-preferences-card > .card-title-row h2 { font-size: 15px; }
+  .notification-preferences-card > .card-title-row p { max-width: none; font-size: 10px; }
+  .notification-heading-icon { width: 34px; height: 34px; flex-basis: 34px; }
+  .notification-permission-panel { gap: 9px; padding: 10px; }
+  .notification-permission-icon { width: 30px; height: 30px; flex-basis: 30px; }
+  .notification-permission-panel .btn { flex: 0 0 auto; }
+  .notification-preference-row { gap: 10px; min-height: 52px; padding: 10px 0; }
+  .notification-preference-row b { font-size: 11px; }
+  .notification-preference-row small { font-size: 10px; }
+  .notification-sound-section { margin-top: 12px; padding-top: 12px; }
+}
 .welcome-legal-links, .app-footer-legal, .auth-legal-links { display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--subtle); font-size: 10px; }
 .auth-footer .auth-legal-links { justify-content: flex-start; font-size: 9px; }
 .welcome-legal-links { margin-top: 18px; }
