@@ -1,9 +1,9 @@
 import { copyFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-// Single source of truth: the APK built into the Android project.
-// Vercel has no Android build output, so fall back to the committed copy.
-const builtApk = resolve("android", "app", "build", "outputs", "apk", "debug", "Dormies.apk");
+// Gradle's assembleDebug task produces app-debug.apk. Vercel has no Android
+// build output, so fall back to the committed, user-facing Dormies.apk copy.
+const builtApk = resolve("android", "app", "build", "outputs", "apk", "debug", "app-debug.apk");
 const committedApk = resolve("downloads", "Dormies.apk");
 const webDownload = resolve("dist", "Dormies.apk");
 

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Capacitor } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { PushNotifications } from "@capacitor/push-notifications";
 import { ArrowDownToLine, ArrowDownUp, ArrowRight, Bell, CalendarDays, Check, ChevronRight, CircleDollarSign, Clock3, DoorOpen, Ellipsis, FileText, Flag, HandHelping, Heart, ImagePlus, MapPin, MessageCircle, Package, Pencil, Pin, Play, Plus, QrCode, ScanLine, Send, ShieldCheck, Siren, Trash2, TriangleAlert, Users, WalletCards, X } from "lucide-react";
 import { useApp } from "./context";
 import { Avatar, Badge, BrandLogo, Button, Card, EmptyState, Field, FilterPills, Form, inputClass, Modal, ModalActions, PageTitle, SearchBox } from "./components";
@@ -558,7 +560,8 @@ export function HelpiesPage() {
     requestLock.current = true;
     setSubmitting(true);
     try {
-      await createHelpiesRequest(type, details.trim() || type, urgency);
+      const requestType = urgency === "normal" ? "General assistance" : "General Emergency";
+      await createHelpiesRequest(requestType, details.trim() || type, urgency);
       lastQuickRequest.current = { type, at: Date.now() };
       if (urgency === "emergency") setOpen(false);
       setMessage("");
@@ -600,8 +603,65 @@ export function HelpiesPage() {
 function NotificationPreferenceToggle({ title, description, checked, disabled, onChange }: { title: string; description: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
   return <label className={`notification-preference-row${disabled ? " is-saving" : ""}`}>
     <span><b>{title}</b><small>{description}</small></span>
-    <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+    <input className="notification-switch" type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
   </label>;
+}
+
+function NotificationPermissionControl() {
+  const { notify } = useApp();
+  const [permission, setPermission] = useState<"checking" | "granted" | "prompt" | "denied" | "unsupported">("checking");
+  const [requesting, setRequesting] = useState(false);
+
+  const refreshPermission = useCallback(async () => {
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const [local, push] = await Promise.all([
+          LocalNotifications.checkPermissions(),
+          PushNotifications.checkPermissions(),
+        ]);
+        const states = [local.display, push.receive];
+        setPermission(states.every((state) => state === "granted") ? "granted" : states.includes("denied") ? "denied" : "prompt");
+        return;
+      }
+      if (!("Notification" in window)) {
+        setPermission("unsupported");
+        return;
+      }
+      setPermission(Notification.permission === "default" ? "prompt" : Notification.permission);
+    } catch {
+      setPermission("unsupported");
+    }
+  }, []);
+
+  useEffect(() => { void refreshPermission(); }, [refreshPermission]);
+
+  const requestPermission = async () => {
+    setRequesting(true);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const [local, push] = await Promise.all([
+          LocalNotifications.checkPermissions(),
+          PushNotifications.checkPermissions(),
+        ]);
+        if (local.display !== "granted") await LocalNotifications.requestPermissions();
+        if (push.receive !== "granted") await PushNotifications.requestPermissions();
+      } else if ("Notification" in window && Notification.permission !== "granted") {
+        await Notification.requestPermission();
+      }
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Notification permission could not be requested.", "error");
+    } finally {
+      await refreshPermission();
+      setRequesting(false);
+    }
+  };
+
+  const status = permission === "granted" ? "Allowed" : permission === "denied" ? "Blocked" : permission === "prompt" ? "Not enabled" : permission === "unsupported" ? "Unavailable" : "Checking…";
+  return <div className="notification-permission-panel">
+    <span className="notification-permission-icon"><Bell size={17} /></span>
+    <div className="notification-permission-copy"><div><b>Device permission</b><span className={`notification-permission-status is-${permission}`}>{status}</span></div><small>{permission === "denied" ? "Notifications are blocked by your device. Allow them in system settings." : permission === "granted" ? "Dormies can deliver notifications to this device." : permission === "unsupported" ? "This device or browser does not support notifications." : "Allow device notifications so important household updates can reach you."}</small></div>
+    {permission !== "granted" && permission !== "unsupported" && <Button variant="outline" size="sm" disabled={requesting || permission === "checking"} onClick={() => void requestPermission()}>{requesting ? "Checking…" : permission === "denied" ? "Try again" : "Allow"}</Button>}
+  </div>;
 }
 
 export function ProfilePage() {
@@ -654,6 +714,7 @@ export function ProfilePage() {
       <Card className="profile-card"><div className="profile-card-head"><div className="profile-identity"><Avatar initials={currentUser.initials} color={currentUser.color} size="lg" /><div><h2>{profileFullName}</h2><p>{currentUser.email}</p><Badge>{currentUser.role}</Badge></div></div><Button variant="outline" size="sm" onClick={openProfileEditor}><Pencil size={14} /> Edit profile</Button></div><div className="profile-detail-grid"><div><small>FIRST NAME</small><b>{currentUser.firstName || currentUser.name}</b></div><div><small>MIDDLE NAME</small><b>{currentUser.middleName || "Not provided"}</b></div><div><small>LAST NAME</small><b>{currentUser.lastName || "Not provided"}</b></div><div><small>HOUSEHOLD ROLE</small><b>{currentUser.role}</b></div><div><small>HOUSEHOLD</small><b>{currentHousehold?.name || "Not set"}</b></div><div><small>EMAIL ADDRESS</small><b>{currentUser.email}</b></div></div></Card>
       <Card className="notification-preferences-card">
         <div className="card-title-row"><div><h2>Notifications</h2><p>Choose which household updates reach your inbox and device.</p></div><Bell size={19} aria-hidden="true" /></div>
+        <NotificationPermissionControl />
         <div className="notification-preference-list">
           <NotificationPreferenceToggle title="Board updates" description="New household posts and announcements" checked={notificationPreferences.board} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("board", enabled)} />
           <NotificationPreferenceToggle title="PackagePal" description="New delivery and package updates" checked={notificationPreferences.packages} disabled={savingNotificationPreferences} onChange={(enabled) => void saveNotificationPreference("packages", enabled)} />

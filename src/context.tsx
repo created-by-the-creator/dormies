@@ -1453,7 +1453,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       id: crypto.randomUUID(), type, message: message.trim() || type, reporter: activeUser.name,
       reporterId: activeUser.id, date: new Date().toISOString(), status: "Active", acknowledgements: [], urgency,
     };
-    await syncRows("emergency_alerts", [], [alert], activeHousehold.id, encoders.emergency_alerts, activeUser);
+    const { data, error } = await getClient().from("emergency_alerts")
+      .insert(encoders.emergency_alerts(alert, activeHousehold.id, activeUser))
+      .select("id")
+      .single();
+    if (error) throw new Error(`Helpies request could not be sent. ${messageOf(error)}`);
+    if (!data) throw new Error("Helpies request could not be confirmed by the server. Please try again.");
     const next = [alert, ...alertsRef.current];
     alertsRef.current = next;
     setAlertsState(next);
